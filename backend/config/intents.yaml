@@ -1,0 +1,115 @@
+# Intent-to-tool allowlists and execution limits for the Router and Orchestrator.
+intents:
+  build:
+    requires_plan: true
+    needs_research: false
+    max_steps: 40
+    min_plan_steps: 2
+    max_plan_steps: 12
+    tools:
+      - list_dir
+      - read_file
+      - write_file
+      - edit_file
+      - delete_path
+      - grep
+      - run_command
+      - complete_step
+      - propose_plan_change
+      - ask_user
+      - research
+      - web_search
+      - open_page
+      - read_page
+
+  add_feature:
+    requires_plan: true
+    needs_research: false
+    max_steps: 40
+    min_plan_steps: 2
+    max_plan_steps: 12
+    tools:
+      - list_dir
+      - read_file
+      - write_file
+      - edit_file
+      - delete_path
+      - grep
+      - run_command
+      - complete_step
+      - propose_plan_change
+      - ask_user
+      - research
+      - web_search
+      - open_page
+      - read_page
+
+  fix_bug:
+    requires_plan: true
+    needs_research: false
+    max_steps: 35
+    min_plan_steps: 2
+    max_plan_steps: 10
+    tools:
+      - list_dir
+      - read_file
+      - write_file
+      - edit_file
+      - grep
+      - run_command
+      - complete_step
+      - propose_plan_change
+      - ask_user
+      - research
+
+  run_or_test:
+    requires_plan: true
+    needs_research: false
+    max_steps: 20
+    min_plan_steps: 1
+    max_plan_steps: 6
+    tools:
+      - list_dir
+      - read_file
+      - grep
+      - run_command
+      - complete_step
+      - ask_user
+
+  explain:
+    requires_plan: false
+    needs_research: false
+    max_steps: 10
+    min_plan_steps: 1
+    max_plan_steps: 4
+    tools:
+      - list_dir
+      - read_file
+      - grep
+
+  research:
+    requires_plan: false
+    needs_research: true
+    max_steps: 15
+    min_plan_steps: 1
+    max_plan_steps: 6
+    tools:
+      - research
+      - web_search
+      - open_page
+      - read_page
+      - browser_open
+      - browser_click
+      - browser_type
+      - browser_scroll
+      - browser_screenshot
+      - complete_step
+      - ask_user
+
+  chat:
+    requires_plan: false
+    needs_research: false
+    max_steps: 1
+    min_plan_steps: 0
+    max_plan_steps: 0
+    tools: []

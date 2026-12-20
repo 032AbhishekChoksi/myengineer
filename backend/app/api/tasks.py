@@ -13,7 +13,7 @@ from sqlmodel import select
 from app.core.events import EventBus, EventEnvelope
 from app.core.snapshots import rollback_to_step
 from app.core.task_manager import TaskManager
-from app.db.models import Approval, ApprovalStatus, FileChange, Project, Task
+from app.db.models import Approval, ApprovalStatus, Clarification, FileChange, Project, Task
 from app.deps import (
     get_db_session,
     get_event_bus,
@@ -50,7 +50,11 @@ def _to_approval_response(row: Approval) -> ApprovalResponse:
     )
 
 
-def _to_task_response(row: Task, pending_approvals: list[Approval] | None = None) -> TaskResponse:
+def _to_task_response(
+    row: Task,
+    pending_approvals: list[Approval] | None = None,
+    pending_clarifications: list[Clarification] | None = None,
+) -> TaskResponse:
     return TaskResponse(
         id=row.id,
         project_id=row.project_id,
@@ -65,8 +69,23 @@ def _to_task_response(row: Task, pending_approvals: list[Approval] | None = None
         cost_usd=row.cost_usd,
         final_summary=row.final_summary,
         error=row.error,
+        intent=row.intent,
+        state=row.state,
+        plan_version=row.plan_version,
+        parent_task_id=row.parent_task_id,
+        route_json=row.route_json,
         created_at=row.created_at,
         pending_approvals=[_to_approval_response(a) for a in (pending_approvals or [])],
+        pending_clarifications=[
+            {
+                "id": str(c.id),
+                "task_id": str(c.task_id),
+                "question": c.question,
+                "options_json": c.options_json,
+                "status": c.status,
+            }
+            for c in (pending_clarifications or [])
+        ],
     )
 
 
@@ -99,6 +118,9 @@ async def create_task(
         goal=payload.goal,
         model=model,
         budgets=payload.budgets,
+        orchestrated=payload.orchestrated,
+        forced_intent=payload.forced_intent,
+        parent_task_id=payload.parent_task_id,
     )
     return _to_task_response(task)
 
@@ -154,7 +176,14 @@ async def get_task(
         )
     )
     pending = list(appr_res.scalars().all())
-    return _to_task_response(task, pending_approvals=pending)
+    clar_res = await session.execute(
+        select(Clarification).where(
+            Clarification.task_id == task_id,
+            Clarification.status == "pending",
+        )
+    )
+    pending_clars = list(clar_res.scalars().all())
+    return _to_task_response(task, pending_approvals=pending, pending_clarifications=pending_clars)
 
 
 @router.post("/api/tasks/{task_id}/cancel", response_model=TaskResponse)

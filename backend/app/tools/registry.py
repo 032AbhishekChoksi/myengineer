@@ -48,6 +48,18 @@ def create_default_registry() -> ToolRegistry:
         RunCommandTool,
         WriteFileTool,
     )
+    from app.tools.plan_tools import AskUserTool, CompleteStepTool, ProposePlanChangeTool
+    from app.tools.web_tools import (
+        BrowserClickTool,
+        BrowserOpenTool,
+        BrowserScreenshotTool,
+        BrowserScrollTool,
+        BrowserTypeTool,
+        OpenPageTool,
+        ReadPageTool,
+        ResearchTool,
+        WebSearchTool,
+    )
 
     registry = ToolRegistry()
     for tool in (
@@ -59,6 +71,18 @@ def create_default_registry() -> ToolRegistry:
         GrepTool(),
         RunCommandTool(),
         FinishTool(),
+        CompleteStepTool(),
+        ProposePlanChangeTool(),
+        AskUserTool(),
+        WebSearchTool(),
+        OpenPageTool(),
+        ReadPageTool(),
+        ResearchTool(),
+        BrowserOpenTool(),
+        BrowserClickTool(),
+        BrowserTypeTool(),
+        BrowserScrollTool(),
+        BrowserScreenshotTool(),
     ):
         registry.register(tool)
     return registry

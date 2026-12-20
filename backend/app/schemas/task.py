@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.agents.router import IntentType
 from app.core.budget import TaskBudgets
 
 
@@ -17,6 +18,9 @@ class TaskCreate(BaseModel):
     goal: str = Field(min_length=1, max_length=20000)
     model: str | None = None
     budgets: TaskBudgets | None = None
+    orchestrated: bool = False
+    forced_intent: IntentType | None = None
+    parent_task_id: uuid.UUID | None = None
 
 
 class ApprovalResponse(BaseModel):
@@ -49,8 +53,14 @@ class TaskResponse(BaseModel):
     cost_usd: float
     final_summary: str | None
     error: str | None
+    intent: str | None = None
+    state: str = "queued"
+    plan_version: int = 0
+    parent_task_id: uuid.UUID | None = None
+    route_json: dict[str, Any] | None = None
     created_at: datetime
     pending_approvals: list[ApprovalResponse] = Field(default_factory=list)
+    pending_clarifications: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class TaskPage(BaseModel):

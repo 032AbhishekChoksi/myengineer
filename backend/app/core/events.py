@@ -134,6 +134,201 @@ class TaskFinishedEvent(BaseModel):
     cost_usd: float = 0.0
 
 
+# --- Phase 4 Events ---
+
+
+class AgentStartedEvent(BaseModel):
+    type: Literal["agent_started"] = "agent_started"
+    agent: str
+    role: str
+    prompt_version: str
+
+
+class AgentFinishedEvent(BaseModel):
+    type: Literal["agent_finished"] = "agent_finished"
+    agent: str
+    prompt_version: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    success: bool = True
+    error: str | None = None
+
+
+class RouteDecidedEvent(BaseModel):
+    type: Literal["route_decided"] = "route_decided"
+    intent: str
+    confidence: float
+    requires_plan: bool
+    needs_research: bool
+    needs_clarification: bool
+    tool_allowlist: list[str] = Field(default_factory=list)
+    rationale: str = ""
+
+
+class PlanCreatedEvent(BaseModel):
+    type: Literal["plan_created"] = "plan_created"
+    version: int
+    goal: str
+    steps: list[dict[str, Any]] = Field(default_factory=list)
+    created_by: str = "planner"
+
+
+class PlanRevisedEvent(BaseModel):
+    type: Literal["plan_revised"] = "plan_revised"
+    version: int
+    trigger: str
+    steps: list[dict[str, Any]] = Field(default_factory=list)
+    created_by: str = "replan"
+
+
+class PlanApprovalRequestedEvent(BaseModel):
+    type: Literal["plan_approval_requested"] = "plan_approval_requested"
+    version: int
+
+
+class StepStartedEvent(BaseModel):
+    type: Literal["step_started"] = "step_started"
+    plan_step_id: str
+    title: str
+    kind: str
+
+
+class StepFinishedEvent(BaseModel):
+    type: Literal["step_finished"] = "step_finished"
+    plan_step_id: str
+    status: str
+    summary: str | None = None
+    error: str | None = None
+    duration_ms: int = 0
+
+
+class ClarificationRequestedEvent(BaseModel):
+    type: Literal["clarification_requested"] = "clarification_requested"
+    clarification_id: str
+    question: str
+    options: list[str] = Field(default_factory=list)
+
+
+class ClarificationAnsweredEvent(BaseModel):
+    type: Literal["clarification_answered"] = "clarification_answered"
+    clarification_id: str
+    answer: str
+
+
+class UserNoteQueuedEvent(BaseModel):
+    type: Literal["user_note_queued"] = "user_note_queued"
+    note_id: str
+    content: str
+
+
+class UserNoteDeliveredEvent(BaseModel):
+    type: Literal["user_note_delivered"] = "user_note_delivered"
+    note_id: str
+    content: str
+
+
+class ProjectBriefUpdatedEvent(BaseModel):
+    type: Literal["project_brief_updated"] = "project_brief_updated"
+    project_id: str
+    brief_text: str
+
+
+# --- Phase 5 Events ---
+
+
+class SearchStartedEvent(BaseModel):
+    type: Literal["search_started"] = "search_started"
+    query: str
+    provider: str
+
+
+class SearchResultsEvent(BaseModel):
+    type: Literal["search_results"] = "search_results"
+    query: str
+    provider: str
+    result_count: int
+    from_cache: bool = False
+    results: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class PageFetchStartedEvent(BaseModel):
+    type: Literal["page_fetch_started"] = "page_fetch_started"
+    url: str
+    method: str = "static"
+
+
+class PageFetchFinishedEvent(BaseModel):
+    type: Literal["page_fetch_finished"] = "page_fetch_finished"
+    url: str
+    status: int
+    from_cache: bool = False
+    method: str = "static"
+    error: str | None = None
+
+
+class ExtractionFinishedEvent(BaseModel):
+    type: Literal["extraction_finished"] = "extraction_finished"
+    source_id: str
+    url: str
+    title: str
+    word_count: int
+    quality_score: float
+    chunk_count: int
+
+
+class UntrustedContentFlaggedEvent(BaseModel):
+    type: Literal["untrusted_content_flagged"] = "untrusted_content_flagged"
+    source_id: str
+    url: str
+    flags: list[str] = Field(default_factory=list)
+
+
+class ResearchStartedEvent(BaseModel):
+    type: Literal["research_started"] = "research_started"
+    question: str
+    depth: str = "standard"
+
+
+class ResearchNotesEvent(BaseModel):
+    type: Literal["research_notes"] = "research_notes"
+    note_id: str
+    question: str
+    confidence: float
+    unsupported_claims_removed: int = 0
+    notes: dict[str, Any] = Field(default_factory=dict)
+
+
+class SourcesUpdatedEvent(BaseModel):
+    type: Literal["sources_updated"] = "sources_updated"
+    count: int
+
+
+class BrowserSessionStartedEvent(BaseModel):
+    type: Literal["browser_session_started"] = "browser_session_started"
+    session_id: str
+
+
+class BrowserFrameEvent(BaseModel):
+    type: Literal["browser_frame"] = "browser_frame"
+    session_id: str
+    url: str
+    image_b64: str
+
+
+class BrowserActionEvent(BaseModel):
+    type: Literal["browser_action"] = "browser_action"
+    session_id: str
+    action: str
+    detail: str = ""
+
+
+class BrowserSessionClosedEvent(BaseModel):
+    type: Literal["browser_session_closed"] = "browser_session_closed"
+    session_id: str
+    reason: str = "closed"
+
+
 AgentEvent = Annotated[
     TaskStartedEvent
     | ThoughtDeltaEvent
@@ -147,7 +342,33 @@ AgentEvent = Annotated[
     | UsageUpdateEvent
     | BudgetWarningEvent
     | ErrorEvent
-    | TaskFinishedEvent,
+    | TaskFinishedEvent
+    | AgentStartedEvent
+    | AgentFinishedEvent
+    | RouteDecidedEvent
+    | PlanCreatedEvent
+    | PlanRevisedEvent
+    | PlanApprovalRequestedEvent
+    | StepStartedEvent
+    | StepFinishedEvent
+    | ClarificationRequestedEvent
+    | ClarificationAnsweredEvent
+    | UserNoteQueuedEvent
+    | UserNoteDeliveredEvent
+    | ProjectBriefUpdatedEvent
+    | SearchStartedEvent
+    | SearchResultsEvent
+    | PageFetchStartedEvent
+    | PageFetchFinishedEvent
+    | ExtractionFinishedEvent
+    | UntrustedContentFlaggedEvent
+    | ResearchStartedEvent
+    | ResearchNotesEvent
+    | SourcesUpdatedEvent
+    | BrowserSessionStartedEvent
+    | BrowserFrameEvent
+    | BrowserActionEvent
+    | BrowserSessionClosedEvent,
     Field(discriminator="type"),
 ]
 
@@ -200,6 +421,7 @@ class EventBus:
             uuid.UUID, tuple[int, str, Literal["stdout", "stderr"], list[str]]
         ] = {}
         self._flush_tasks: dict[uuid.UUID, asyncio.Task[None]] = {}
+        self._latest_ephemeral: dict[uuid.UUID, EventEnvelope] = {}
 
     def _lock_for(self, task_id: uuid.UUID) -> asyncio.Lock:
         lock = self._task_locks.get(task_id)
@@ -377,6 +599,25 @@ class EventBus:
         # Non-delta event: flush any buffered deltas first to preserve strict causal ordering
         await self.flush(task_id)
         return await self._persist_and_fanout(task_id, event)
+
+    async def emit_ephemeral(self, task_id: uuid.UUID, event: AgentEvent) -> None:
+        """Fan out a non-persisted live event (e.g. browser_frame), keeping only latest."""
+        payload = event.model_dump(exclude={"type"})
+        envelope = EventEnvelope(
+            v=1,
+            seq=0,
+            type=event.type,
+            ts=datetime.now(UTC),
+            payload=payload,
+        )
+        self._latest_ephemeral[task_id] = envelope
+        for q in list(self._subscribers.get(task_id, ())):
+            if not q.full():
+                q.put_nowait(envelope)
+
+    def get_latest_ephemeral(self, task_id: uuid.UUID) -> EventEnvelope | None:
+        """Return the latest ephemeral frame (e.g. browser_frame) for replay."""
+        return self._latest_ephemeral.get(task_id)
 
     async def get_events(
         self, task_id: uuid.UUID, *, after_seq: int = 0, limit: int = 500

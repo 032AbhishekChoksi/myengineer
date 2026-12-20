@@ -13,7 +13,9 @@ from app.api.files import router as files_router
 from app.api.health import router as health_router
 from app.api.llm import router as llm_router
 from app.api.messages import router as messages_router
+from app.api.plans import router as plans_router
 from app.api.projects import router as projects_router
+from app.api.research import router as research_router
 from app.api.settings import router as settings_router
 from app.api.tasks import router as tasks_router
 from app.api.ws import router as ws_router
@@ -105,6 +107,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(settings_router)
     app.include_router(llm_router)
     app.include_router(tasks_router)
+    app.include_router(plans_router)
+    app.include_router(research_router)
     app.include_router(files_router)
     app.include_router(ws_router)
 

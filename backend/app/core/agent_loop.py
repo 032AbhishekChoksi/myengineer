@@ -7,6 +7,7 @@ import json
 import time
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -57,6 +58,22 @@ ApprovalWaiter = Callable[
 ]
 
 
+@dataclass
+class LoopOutcome:
+    """Result returned by run_agent_loop (used by Orchestrator in step_mode)."""
+
+    status: Literal["completed", "failed", "cancelled", "replan_requested"]
+    summary: str | None = None
+    error: str | None = None
+    changed_files: list[str] = field(default_factory=list)
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    steps: int = 0
+    plan_change_reason: str | None = None
+    plan_change_suggestion: str | None = None
+
+
 async def run_agent_loop(
     *,
     task_id: uuid.UUID,
@@ -76,18 +93,32 @@ async def run_agent_loop(
     history_messages: list[ChatMessage] | None = None,
     context_window: int = 128_000,
     tool_allowlist: list[str] | None = None,
-) -> None:
-    """Execute the bounded single-agent tool-calling loop for a task."""
+    step_mode: bool = False,
+    extra_system_context: str | None = None,
+    requires_verification: bool = False,
+    on_ask_user: Callable[[str, list[str]], Awaitable[str]] | None = None,
+    on_propose_plan_change: Callable[[str, str], Awaitable[None]] | None = None,
+    research_runner: Callable[[str, str], Awaitable[str]] | None = None,
+    web_tools_handler: Any = None,
+) -> LoopOutcome:
+    """Execute the bounded single-agent tool-calling loop for a task or plan step."""
     log = logger.bind(task_id=str(task_id), project_id=str(project_id))
     tracker = BudgetTracker(budgets)
     system_prompt = render_system_prompt(workspace_path="/workspace")
+    if extra_system_context:
+        system_prompt = f"{system_prompt}\n\n{extra_system_context}"
     task_messages: list[ChatMessage | ToolResultMessage] = []
     tool_specs = registry.to_specs(tool_allowlist)
 
     recent_signatures: list[str] = []
     stagnation_warnings = 0
+    verified_actions: list[str] = []
+    all_changed_files: list[str] = []
+    replan_request: tuple[str, str] | None = None
 
     async def _update_task(**fields: Any) -> None:
+        if step_mode:
+            return
         async with session_factory() as session:
             row = await session.get(Task, task_id)
             if row is None:
@@ -102,53 +133,69 @@ async def run_agent_loop(
         *,
         summary: str | None = None,
         error: str | None = None,
-    ) -> None:
-        await _update_task(
-            status=status.value,
-            ended_at=utcnow(),
-            step_count=tracker.steps,
-            input_tokens=tracker.input_tokens,
-            output_tokens=tracker.output_tokens,
-            cost_usd=tracker.cost_usd,
-            final_summary=summary,
-            error=error,
-        )
-        await event_bus.emit(
-            task_id,
-            TaskFinishedEvent(
+    ) -> LoopOutcome:
+        if not step_mode:
+            await _update_task(
                 status=status.value,
-                summary=summary,
-                error=error,
+                ended_at=utcnow(),
                 step_count=tracker.steps,
                 input_tokens=tracker.input_tokens,
                 output_tokens=tracker.output_tokens,
                 cost_usd=tracker.cost_usd,
-            ),
+                final_summary=summary,
+                error=error,
+            )
+            await event_bus.emit(
+                task_id,
+                TaskFinishedEvent(
+                    status=status.value,
+                    summary=summary,
+                    error=error,
+                    step_count=tracker.steps,
+                    input_tokens=tracker.input_tokens,
+                    output_tokens=tracker.output_tokens,
+                    cost_usd=tracker.cost_usd,
+                ),
+            )
+            event_bus.emit_project_event(
+                project_id,
+                "task_status_changed",
+                {"task_id": str(task_id), "status": status.value},
+            )
+        mapped: Literal["completed", "failed", "cancelled", "replan_requested"] = (
+            "cancelled"
+            if status == TaskStatus.CANCELLED
+            else ("failed" if status == TaskStatus.FAILED else "completed")
+        )
+        return LoopOutcome(
+            status=mapped,
+            summary=summary,
+            error=error,
+            changed_files=all_changed_files,
+            input_tokens=tracker.input_tokens,
+            output_tokens=tracker.output_tokens,
+            cost_usd=tracker.cost_usd,
+            steps=tracker.steps,
+        )
+
+    if not step_mode:
+        await _update_task(status=TaskStatus.RUNNING.value, started_at=utcnow())
+        await sandbox.start()
+        await ensure_git_repo(workspace_root)
+        await event_bus.emit(
+            task_id,
+            TaskStartedEvent(project_id=str(project_id), goal=goal, model=model),
         )
         event_bus.emit_project_event(
             project_id,
             "task_status_changed",
-            {"task_id": str(task_id), "status": status.value},
+            {"task_id": str(task_id), "status": TaskStatus.RUNNING.value},
         )
-
-    await _update_task(status=TaskStatus.RUNNING.value, started_at=utcnow())
-    await sandbox.start()
-    await ensure_git_repo(workspace_root)
-    await event_bus.emit(
-        task_id,
-        TaskStartedEvent(project_id=str(project_id), goal=goal, model=model),
-    )
-    event_bus.emit_project_event(
-        project_id,
-        "task_status_changed",
-        {"task_id": str(task_id), "status": TaskStatus.RUNNING.value},
-    )
 
     try:
         while True:
             if cancel_event.is_set():
-                await _finish(TaskStatus.CANCELLED, error="Task cancelled by user")
-                return
+                return await _finish(TaskStatus.CANCELLED, error="Task cancelled by user")
 
             budget_res = tracker.check()
             if budget_res.exceeded:
@@ -160,8 +207,7 @@ async def run_agent_loop(
                         step=tracker.steps,
                     ),
                 )
-                await _finish(TaskStatus.FAILED, error=budget_res.reason)
-                return
+                return await _finish(TaskStatus.FAILED, error=budget_res.reason)
             if budget_res.warning:
                 await event_bus.emit(
                     task_id,
@@ -202,8 +248,7 @@ async def run_agent_loop(
             try:
                 async for chunk in gateway.stream(req):
                     if cancel_event.is_set():
-                        await _finish(TaskStatus.CANCELLED, error="Task cancelled by user")
-                        return
+                        return await _finish(TaskStatus.CANCELLED, error="Task cancelled by user")
                     if chunk.delta:
                         text_chunks.append(chunk.delta)
                         await event_bus.emit(
@@ -214,15 +259,13 @@ async def run_agent_loop(
                     if chunk.usage is not None:
                         step_usage = chunk.usage
             except asyncio.CancelledError:
-                await _finish(TaskStatus.CANCELLED, error="Task cancelled by user")
-                return
+                return await _finish(TaskStatus.CANCELLED, error="Task cancelled by user")
             except LLMError as exc:
                 await event_bus.emit(
                     task_id,
                     ErrorEvent(code=exc.code, message=exc.message, step=step),
                 )
-                await _finish(TaskStatus.FAILED, error=exc.message)
-                return
+                return await _finish(TaskStatus.FAILED, error=exc.message)
 
             if step_usage is not None:
                 tracker.record_usage(
@@ -250,8 +293,7 @@ async def run_agent_loop(
 
             # No tool calls => final answer
             if not tool_calls:
-                await _finish(TaskStatus.COMPLETED, summary=assistant_text)
-                return
+                return await _finish(TaskStatus.COMPLETED, summary=assistant_text)
 
             # Record assistant turn with tool calls in task_messages
             assistant_parts: list[Any] = []
@@ -269,8 +311,7 @@ async def run_agent_loop(
 
             for tc in tool_calls:
                 if cancel_event.is_set():
-                    await _finish(TaskStatus.CANCELLED, error="Task cancelled by user")
-                    return
+                    return await _finish(TaskStatus.CANCELLED, error="Task cancelled by user")
 
                 tool = registry.get(tc.name)
                 if tool is None:
@@ -427,8 +468,7 @@ async def run_agent_loop(
                         ),
                     )
                     if cancel_event.is_set():
-                        await _finish(TaskStatus.CANCELLED, error="Task cancelled by user")
-                        return
+                        return await _finish(TaskStatus.CANCELLED, error="Task cancelled by user")
 
                     if decision != "approved":
                         await _update_task(status=TaskStatus.RUNNING.value)
@@ -503,6 +543,12 @@ async def run_agent_loop(
                         {"task_id": str(task_id), "path": record.path, "kind": record.kind},
                     )
 
+                async def _on_propose_change(reason: str, suggestion: str) -> None:
+                    nonlocal replan_request
+                    replan_request = (reason, suggestion)
+                    if on_propose_plan_change is not None:
+                        await on_propose_plan_change(reason, suggestion)
+
                 ctx = ToolContext(
                     sandbox=sandbox,
                     workspace_root=workspace_root,
@@ -512,14 +558,19 @@ async def run_agent_loop(
                     policy=policy,
                     emit_output=_emit_output,
                     on_file_change=_on_file_change,
+                    requires_verification=requires_verification,
+                    verified_actions=verified_actions,
+                    on_ask_user=on_ask_user,
+                    on_propose_plan_change=_on_propose_change,
+                    research_runner=research_runner,
+                    web_tools_handler=web_tools_handler,
                 )
 
                 t0 = time.perf_counter()
                 try:
                     result = await tool.run(validated_args, ctx)
                 except asyncio.CancelledError:
-                    await _finish(TaskStatus.CANCELLED, error="Task cancelled by user")
-                    return
+                    return await _finish(TaskStatus.CANCELLED, error="Task cancelled by user")
                 except Exception as exc:
                     log.exception("tool_execution_error", tool=tc.name)
                     result = ToolResult(
@@ -532,6 +583,11 @@ async def run_agent_loop(
                 else:
                     tracker.consecutive_errors = 0
                     step_had_success = True
+                    if tc.name in ("run_command", "read_file", "write_file", "edit_file"):
+                        verified_actions.append(f"{tc.name}:ok")
+                for fc in step_changed_files:
+                    if fc.path not in all_changed_files:
+                        all_changed_files.append(fc.path)
 
                 # Track stagnation signature
                 sig = f"{tc.name}:{json.dumps(tc.arguments, sort_keys=True)}"
@@ -565,12 +621,23 @@ async def run_agent_loop(
                     )
                 )
 
-                if tc.name == "finish" and not result.is_error:
+                if tc.name in ("finish", "complete_step") and not result.is_error:
                     finished_summary = result.content
 
+            if replan_request is not None:
+                return LoopOutcome(
+                    status="replan_requested",
+                    changed_files=all_changed_files,
+                    input_tokens=tracker.input_tokens,
+                    output_tokens=tracker.output_tokens,
+                    cost_usd=tracker.cost_usd,
+                    steps=tracker.steps,
+                    plan_change_reason=replan_request[0],
+                    plan_change_suggestion=replan_request[1],
+                )
+
             if finished_summary is not None:
-                await _finish(TaskStatus.COMPLETED, summary=finished_summary)
-                return
+                return await _finish(TaskStatus.COMPLETED, summary=finished_summary)
 
             # Stagnation check: 3 identical consecutive tool calls
             if len(recent_signatures) >= 3 and len(set(recent_signatures[-3:])) == 1:
@@ -580,8 +647,7 @@ async def run_agent_loop(
                     await event_bus.emit(
                         task_id, ErrorEvent(code="stagnation", message=msg, step=step)
                     )
-                    await _finish(TaskStatus.FAILED, error=msg)
-                    return
+                    return await _finish(TaskStatus.FAILED, error=msg)
                 task_messages.append(
                     ChatMessage(
                         role="user",
@@ -607,4 +673,4 @@ async def run_agent_loop(
         await event_bus.emit(
             task_id, ErrorEvent(code="internal_error", message=str(exc), step=tracker.steps)
         )
-        await _finish(TaskStatus.FAILED, error=str(exc))
+        return await _finish(TaskStatus.FAILED, error=str(exc))

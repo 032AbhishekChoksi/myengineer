@@ -207,6 +207,21 @@ class Task(SQLModel, table=True):
         default=None,
         sa_column=Column(Text, nullable=True),
     )
+    intent: str | None = Field(default=None, max_length=32)
+    route_json: dict[str, Any] | None = Field(
+        default=None,
+        sa_column=Column(JSON, nullable=True),
+    )
+    parent_task_id: uuid.UUID | None = Field(
+        default=None,
+        sa_column=Column(
+            ForeignKey("tasks.id", ondelete="SET NULL"),
+            nullable=True,
+            index=True,
+        ),
+    )
+    plan_version: int = Field(default=0)
+    state: str = Field(default="queued", max_length=32, index=True)
     created_at: datetime = Field(
         default_factory=utcnow,
         sa_column=Column(DateTime(timezone=True), nullable=False, index=True),
@@ -296,4 +311,298 @@ class Approval(SQLModel, table=True):
     created_at: datetime = Field(
         default_factory=utcnow,
         sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class Plan(SQLModel, table=True):
+    """Immutable versioned execution plan for a task."""
+
+    __tablename__ = "plans"
+    __table_args__ = (UniqueConstraint("task_id", "version", name="uq_plans_task_version"),)
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    task_id: uuid.UUID = Field(
+        sa_column=Column(
+            ForeignKey("tasks.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
+    version: int = Field(default=1)
+    goal: str = Field(sa_column=Column(Text, nullable=False))
+    plan_json: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, default=dict),
+    )
+    created_by: str = Field(default="planner", max_length=32)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class PlanStepState(SQLModel, table=True):
+    """Persisted runtime execution state for each step in a Plan version."""
+
+    __tablename__ = "plan_step_states"
+    __table_args__ = (UniqueConstraint("plan_id", "step_id", name="uq_step_state_plan_step"),)
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    plan_id: uuid.UUID = Field(
+        sa_column=Column(
+            ForeignKey("plans.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
+    step_id: str = Field(max_length=64)
+    status: str = Field(default="pending", max_length=32)
+    started_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+    )
+    ended_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+    )
+    summary: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    attempts: int = Field(default=0)
+    tokens: int = Field(default=0)
+    cost_usd: float = Field(default=0.0)
+    error: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+
+
+class ProjectBrief(SQLModel, table=True):
+    """Rolling project memory summarizing stack, commands, and key decisions."""
+
+    __tablename__ = "project_briefs"
+
+    project_id: uuid.UUID = Field(
+        sa_column=Column(
+            ForeignKey("projects.id", ondelete="CASCADE"),
+            primary_key=True,
+        )
+    )
+    brief_text: str = Field(default="", sa_column=Column(Text, nullable=False))
+    updated_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    source_task_id: uuid.UUID | None = Field(
+        default=None,
+        sa_column=Column(
+            ForeignKey("tasks.id", ondelete="SET NULL"),
+            nullable=True,
+        ),
+    )
+
+
+class UserNote(SQLModel, table=True):
+    """Mid-task note queued by the user and delivered at the next step boundary."""
+
+    __tablename__ = "user_notes"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    task_id: uuid.UUID = Field(
+        sa_column=Column(
+            ForeignKey("tasks.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
+    content: str = Field(sa_column=Column(Text, nullable=False))
+    status: str = Field(default="pending", max_length=32, index=True)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    delivered_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+    )
+
+
+class Clarification(SQLModel, table=True):
+    """Persisted clarification question paused for user input."""
+
+    __tablename__ = "clarifications"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    task_id: uuid.UUID = Field(
+        sa_column=Column(
+            ForeignKey("tasks.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
+    question: str = Field(sa_column=Column(Text, nullable=False))
+    options_json: list[str] = Field(
+        default_factory=list,
+        sa_column=Column(JSON, nullable=False, default=list),
+    )
+    answer: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    status: str = Field(default="pending", max_length=32, index=True)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class Source(SQLModel, table=True):
+    """Persisted web/PDF source metadata for a task."""
+
+    __tablename__ = "sources"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    task_id: uuid.UUID = Field(
+        sa_column=Column(
+            ForeignKey("tasks.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
+    url: str = Field(max_length=2048)
+    canonical_url: str = Field(max_length=2048)
+    title: str = Field(default="", max_length=512)
+    domain: str = Field(default="", max_length=255, index=True)
+    fetched_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    content_hash: str = Field(default="", max_length=128)
+    status: int = Field(default=200)
+    quality_score: float = Field(default=0.0)
+    flags_json: list[str] = Field(
+        default_factory=list,
+        sa_column=Column(JSON, nullable=False, default=list),
+    )
+    extraction_method: str = Field(default="static", max_length=16)
+    chunk_count: int = Field(default=0)
+
+
+class SourceChunk(SQLModel, table=True):
+    """Paginated Markdown chunk of a fetched Source (subject to retention TTL)."""
+
+    __tablename__ = "source_chunks"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    source_id: uuid.UUID = Field(
+        sa_column=Column(
+            ForeignKey("sources.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
+    idx: int = Field(default=0)
+    text: str = Field(sa_column=Column(Text, nullable=False))
+    token_count: int = Field(default=0)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False, index=True),
+    )
+
+
+class ResearchNote(SQLModel, table=True):
+    """Synthesized research findings produced by Researcher for a task."""
+
+    __tablename__ = "research_notes"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    task_id: uuid.UUID = Field(
+        sa_column=Column(
+            ForeignKey("tasks.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
+    step_id: str | None = Field(default=None, max_length=64)
+    question: str = Field(sa_column=Column(Text, nullable=False))
+    notes_json: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, default=dict),
+    )
+    confidence: float = Field(default=0.0)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class Citation(SQLModel, table=True):
+    """Validated citation linking a ResearchNote to a Source and <=300-char excerpt."""
+
+    __tablename__ = "citations"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    note_id: uuid.UUID = Field(
+        sa_column=Column(
+            ForeignKey("research_notes.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
+    source_id: uuid.UUID = Field(
+        sa_column=Column(
+            ForeignKey("sources.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
+    chunk_idx: int = Field(default=0)
+    excerpt: str = Field(default="", max_length=300)
+
+
+class SearchLog(SQLModel, table=True):
+    """Audit/cost log of executed web searches."""
+
+    __tablename__ = "search_logs"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    task_id: uuid.UUID | None = Field(
+        default=None,
+        sa_column=Column(
+            ForeignKey("tasks.id", ondelete="SET NULL"),
+            nullable=True,
+            index=True,
+        ),
+    )
+    query: str = Field(max_length=512)
+    provider: str = Field(max_length=64)
+    result_count: int = Field(default=0)
+    latency_ms: int = Field(default=0)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False, index=True),
+    )
+
+
+class SearchCache(SQLModel, table=True):
+    """TTL cache of normalized search results."""
+
+    __tablename__ = "search_cache"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    cache_key: str = Field(max_length=128, unique=True, index=True)
+    provider: str = Field(max_length=64)
+    results_json: list[dict[str, Any]] = Field(
+        default_factory=list,
+        sa_column=Column(JSON, nullable=False, default=list),
+    )
+    expires_at: datetime = Field(
+        sa_column=Column(DateTime(timezone=True), nullable=False, index=True),
+    )
+
+
+class PageCache(SQLModel, table=True):
+    """TTL cache of fetched page metadata/content."""
+
+    __tablename__ = "page_cache"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    canonical_url: str = Field(max_length=2048, index=True)
+    content_hash: str = Field(max_length=128)
+    content_type: str = Field(max_length=128)
+    text_body: str = Field(default="", sa_column=Column(Text, nullable=False))
+    expires_at: datetime = Field(
+        sa_column=Column(DateTime(timezone=True), nullable=False, index=True),
     )

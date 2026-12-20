@@ -48,6 +48,13 @@ class ToolContext:
     policy: CommandPolicy = field(default_factory=CommandPolicy)
     emit_output: Callable[[Stream, bytes], Awaitable[None]] | None = None
     on_file_change: Callable[[FileChangeRecord], Awaitable[None]] | None = None
+    # Phase 4 plan-driven callbacks & verification state (no DB handles or secrets)
+    requires_verification: bool = False
+    verified_actions: list[str] = field(default_factory=list)
+    on_ask_user: Callable[[str, list[str]], Awaitable[str]] | None = None
+    on_propose_plan_change: Callable[[str, str], Awaitable[None]] | None = None
+    research_runner: Callable[[str, str], Awaitable[str]] | None = None
+    web_tools_handler: Any = None
 
 
 class Tool(ABC):

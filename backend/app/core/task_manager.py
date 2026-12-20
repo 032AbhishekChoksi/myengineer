@@ -7,23 +7,39 @@ import contextlib
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import structlog
 from anyio import to_thread
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import select
 
+from app.agents.researcher import run_research_pipeline
+from app.agents.router import IntentType
 from app.config import Settings
 from app.core.agent_loop import run_agent_loop
 from app.core.budget import TaskBudgets
-from app.core.events import EventBus, TaskFinishedEvent
-from app.db.models import Approval, ApprovalStatus, Project, Task, TaskStatus, utcnow
+from app.core.events import EventBus, TaskFinishedEvent, UserNoteQueuedEvent
+from app.core.orchestrator import run_orchestrated_task
+from app.db.models import (
+    Approval,
+    ApprovalStatus,
+    Clarification,
+    Project,
+    Task,
+    TaskStatus,
+    UserNote,
+    utcnow,
+)
 from app.errors import ConflictError, NotFoundError
 from app.llm.base import LLMProvider
 from app.llm.gateway import LLMGateway
 from app.llm.registry import ModelRegistry
 from app.llm.usage import UsageService
+from app.research.fetch.fetcher import SafeFetcher
+from app.research.handler import WebToolsHandler
+from app.research.search.providers import DuckDuckGoLiteSearchProvider
+from app.research.search.service import SearchService
 from app.sandbox.manager import SandboxManager
 from app.sandbox.policies import CommandPolicy
 from app.services.credential_service import CredentialService
@@ -37,6 +53,18 @@ class _PendingApproval:
         self.event = asyncio.Event()
         self.decision: Literal["approved", "denied", "expired"] = "expired"
         self.reason: str | None = None
+
+
+class _PendingClarification:
+    def __init__(self) -> None:
+        self.event = asyncio.Event()
+        self.answer: str = ""
+
+
+class _PendingPlanApproval:
+    def __init__(self) -> None:
+        self.event = asyncio.Event()
+        self.approved: bool = False
 
 
 class TaskManager:
@@ -67,8 +95,12 @@ class TaskManager:
         self._tasks: dict[uuid.UUID, asyncio.Task[None]] = {}
         self._cancel_events: dict[uuid.UUID, asyncio.Event] = {}
         self._pending_approvals: dict[uuid.UUID, _PendingApproval] = {}
+        self._pending_clarifications: dict[uuid.UUID, _PendingClarification] = {}
+        self._pending_plan_approvals: dict[uuid.UUID, _PendingPlanApproval] = {}
         self._semaphore = asyncio.Semaphore(settings.agent_max_concurrent_tasks)
         self._lock = asyncio.Lock()
+        self._research_runner: Any = None
+        self._web_tools_handler: Any = None
 
     def is_project_running(self, project_id: uuid.UUID) -> bool:
         """Return True if an agent task is currently active for project_id."""
@@ -91,6 +123,7 @@ class TaskManager:
             rows = res.scalars().all()
             for row in rows:
                 row.status = TaskStatus.INTERRUPTED.value
+                row.state = TaskStatus.INTERRUPTED.value
                 row.ended_at = utcnow()
                 row.error = "Task interrupted by server restart"
                 session.add(row)
@@ -120,8 +153,11 @@ class TaskManager:
         goal: str,
         model: str,
         budgets: TaskBudgets | None = None,
+        orchestrated: bool = False,
+        forced_intent: IntentType | None = None,
+        parent_task_id: uuid.UUID | None = None,
     ) -> Task:
-        """Create a Task record and launch its background agent loop."""
+        """Create a Task record and launch its background agent loop or orchestrator."""
         async with self._lock:
             if project.id in self._active_by_project:
                 raise ConflictError(
@@ -133,7 +169,9 @@ class TaskManager:
                 project_id=project.id,
                 goal=goal,
                 status=TaskStatus.QUEUED.value,
+                state="queued",
                 model=model,
+                parent_task_id=parent_task_id,
             )
             async with self._session_factory() as session:
                 session.add(task)
@@ -157,6 +195,8 @@ class TaskManager:
                     model=model,
                     budgets=resolved_budgets,
                     cancel_event=cancel_ev,
+                    orchestrated=orchestrated,
+                    forced_intent=forced_intent,
                 )
             )
             self._tasks[task.id] = bg
@@ -171,6 +211,8 @@ class TaskManager:
         model: str,
         budgets: TaskBudgets,
         cancel_event: asyncio.Event,
+        orchestrated: bool = False,
+        forced_intent: IntentType | None = None,
     ) -> None:
         try:
             async with self._semaphore:
@@ -227,23 +269,120 @@ class TaskManager:
                         usage_service=usage,
                         provider_overrides=self._provider_overrides_fn(),
                     )
-                    await run_agent_loop(
-                        task_id=task_id,
-                        project_id=project.id,
-                        goal=goal,
-                        model=model,
-                        workspace_root=workspace_root,
-                        session_factory=self._session_factory,
-                        gateway=gateway,
-                        sandbox=sandbox,
-                        registry=self._tool_registry,
-                        event_bus=self._event_bus,
-                        policy=self._policy,
-                        budgets=budgets,
-                        cancel_event=cancel_event,
-                        wait_for_approval=_wait_for_approval,
-                        context_window=context_window,
-                    )
+                    web_handler = self._web_tools_handler
+                    research_runner = self._research_runner
+                    if web_handler is None:
+                        search_svc = SearchService(
+                            primary=DuckDuckGoLiteSearchProvider(),
+                            session_factory=self._session_factory,
+                        )
+                        fetcher = SafeFetcher(session_factory=self._session_factory)
+                        browser_enabled = bool(project.settings_json.get("browser_enabled", False))
+                        web_handler = WebToolsHandler(
+                            task_id=task_id,
+                            search_service=search_svc,
+                            fetcher=fetcher,
+                            event_bus=self._event_bus,
+                            browser_enabled=browser_enabled,
+                        )
+
+                        async def _default_research(question: str, depth: str) -> str:
+                            notes, src_urls, _ = await run_research_pipeline(
+                                task_id=task_id,
+                                project_id=project.id,
+                                question=question,
+                                depth=depth,
+                                gateway=gateway,
+                                search_service=search_svc,
+                                fetcher=fetcher,
+                                event_bus=self._event_bus,
+                                session_factory=self._session_factory,
+                                browser_enabled=browser_enabled,
+                                model_override=model,
+                            )
+                            pts = "\n".join(
+                                f"- {kp.point} [{', '.join(kp.source_ids)}]"
+                                for kp in notes.key_points
+                            )
+                            srcs = "\n".join(f"[{k}] {v}" for k, v in src_urls.items())
+                            return (
+                                f"{notes.answer_summary}\n\nKey Points:\n{pts}\n\nSources:\n{srcs}"
+                            )
+
+                        if research_runner is None:
+                            research_runner = _default_research
+                    if orchestrated:
+
+                        async def _wait_clarification(clar: Clarification) -> str:
+                            pending_c = _PendingClarification()
+                            self._pending_clarifications[clar.id] = pending_c
+                            try:
+                                await asyncio.wait_for(
+                                    pending_c.event.wait(),
+                                    timeout=self._settings.agent_approval_timeout_s,
+                                )
+                            except TimeoutError:
+                                pending_c.answer = "(No response provided; timed out)"
+                            finally:
+                                self._pending_clarifications.pop(clar.id, None)
+                            return pending_c.answer
+
+                        async def _wait_plan_approval(_version: int) -> bool:
+                            pending_p = _PendingPlanApproval()
+                            self._pending_plan_approvals[task_id] = pending_p
+                            try:
+                                await asyncio.wait_for(
+                                    pending_p.event.wait(),
+                                    timeout=self._settings.agent_approval_timeout_s,
+                                )
+                            except TimeoutError:
+                                pending_p.approved = False
+                            finally:
+                                self._pending_plan_approvals.pop(task_id, None)
+                            return pending_p.approved
+
+                        await run_orchestrated_task(
+                            task_id=task_id,
+                            project=project,
+                            goal=goal,
+                            model=model,
+                            workspace_root=workspace_root,
+                            session_factory=self._session_factory,
+                            gateway=gateway,
+                            sandbox=sandbox,
+                            registry=self._tool_registry,
+                            event_bus=self._event_bus,
+                            policy=self._policy,
+                            budgets=budgets,
+                            cancel_event=cancel_event,
+                            wait_for_approval=_wait_for_approval,
+                            wait_for_clarification=_wait_clarification,
+                            wait_for_plan_approval=_wait_plan_approval,
+                            forced_intent=forced_intent,
+                            research_runner=research_runner,
+                            web_tools_handler=web_handler,
+                            context_window=context_window,
+                        )
+                    else:
+                        await run_agent_loop(
+                            task_id=task_id,
+                            project_id=project.id,
+                            goal=goal,
+                            model=model,
+                            workspace_root=workspace_root,
+                            session_factory=self._session_factory,
+                            gateway=gateway,
+                            sandbox=sandbox,
+                            registry=self._tool_registry,
+                            event_bus=self._event_bus,
+                            policy=self._policy,
+                            budgets=budgets,
+                            cancel_event=cancel_event,
+                            wait_for_approval=_wait_for_approval,
+                            context_window=context_window,
+                            research_runner=research_runner,
+                            web_tools_handler=web_handler,
+                        )
         except asyncio.CancelledError:
             async with self._session_factory() as session:
                 row = await session.get(Task, task_id)
@@ -338,6 +477,63 @@ class TaskManager:
             pending.reason = reason
             pending.event.set()
         return approval
+
+    async def resolve_clarification(
+        self,
+        *,
+        task_id: uuid.UUID,
+        clarification_id: uuid.UUID,
+        answer: str,
+    ) -> Clarification:
+        """Record a user's answer to a pending clarification and resume the task."""
+        async with self._session_factory() as session:
+            row = await session.get(Clarification, clarification_id)
+            if row is None or row.task_id != task_id:
+                raise NotFoundError(f"Clarification '{clarification_id}' not found")
+            if row.status != "pending":
+                raise ConflictError(
+                    f"Clarification '{clarification_id}' is already {row.status}",
+                    code="clarification_already_resolved",
+                )
+            row.answer = answer
+            row.status = "answered"
+            session.add(row)
+            await session.commit()
+            await session.refresh(row)
+
+        pending = self._pending_clarifications.get(clarification_id)
+        if pending is not None:
+            pending.answer = answer
+            pending.event.set()
+        return row
+
+    async def approve_plan(self, *, task_id: uuid.UUID, approved: bool = True) -> None:
+        """Approve or reject a plan awaiting user review."""
+        pending = self._pending_plan_approvals.get(task_id)
+        if pending is None:
+            raise ConflictError(
+                f"Task '{task_id}' is not awaiting plan approval",
+                code="not_awaiting_plan_approval",
+            )
+        pending.approved = approved
+        pending.event.set()
+
+    async def queue_user_note(self, *, task_id: uuid.UUID, content: str) -> UserNote:
+        """Queue a mid-task user note to be delivered at the next step boundary."""
+        async with self._session_factory() as session:
+            task = await session.get(Task, task_id)
+            if task is None:
+                raise NotFoundError(f"Task '{task_id}' not found")
+            note = UserNote(task_id=task_id, content=content, status="pending")
+            session.add(note)
+            await session.commit()
+            await session.refresh(note)
+
+        await self._event_bus.emit(
+            task_id,
+            UserNoteQueuedEvent(note_id=str(note.id), content=note.content),
+        )
+        return note
 
     async def shutdown(self) -> None:
         """Cancel all active tasks on server shutdown."""

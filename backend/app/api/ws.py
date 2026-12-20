@@ -67,10 +67,11 @@ async def ws_task_events(
 
     async def _send_envelope(env: EventEnvelope) -> None:
         nonlocal last_sent_seq
-        if env.seq <= last_sent_seq:
+        if env.seq > 0 and env.seq <= last_sent_seq:
             return
         await websocket.send_text(env.model_dump_json())
-        last_sent_seq = env.seq
+        if env.seq > 0:
+            last_sent_seq = env.seq
 
     async def _heartbeat_loop() -> None:
         while True:

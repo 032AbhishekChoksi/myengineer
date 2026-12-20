@@ -47,7 +47,7 @@ def _make_ctx(ws: Path, changes: list[FileChangeRecord] | None = None) -> ToolCo
 def test_tool_registry_allowlist_and_specs() -> None:
     reg = create_default_registry()
     all_specs = reg.to_specs()
-    assert len(all_specs) == 8
+    assert len(all_specs) == 20
     filtered = reg.to_specs(allowlist=["read_file", "finish"])
     assert [s.name for s in filtered] == ["read_file", "finish"]
 
