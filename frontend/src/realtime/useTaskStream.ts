@@ -40,6 +40,9 @@ export function useTaskStream(taskId: string | null): {
         for (const appr of task.pending_approvals ?? []) {
           dispatch({ type: "hydrate_approval", approval: appr });
         }
+        for (const clar of task.pending_clarifications ?? []) {
+          dispatch({ type: "hydrate_clarification", clarification: clar });
+        }
       })
       .catch(() => {});
 

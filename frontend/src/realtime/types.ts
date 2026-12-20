@@ -1,4 +1,11 @@
-import type { Approval, EventEnvelope, FileChange, TaskStatus } from "../api/types";
+import type {
+  Approval,
+  EventEnvelope,
+  FileChange,
+  PendingClarification,
+  PlanStep,
+  TaskStatus,
+} from "../api/types";
 
 export type ConnectionState = "idle" | "connecting" | "connected" | "reconnecting" | "disconnected";
 
@@ -15,9 +22,45 @@ export interface ToolCallItem {
 
 export interface TimelineStep {
   step: number;
+  planStepId?: string;
   thoughtText: string;
   assistantText: string;
   toolCalls: ToolCallItem[];
+}
+
+export interface RouteInfo {
+  intent: string;
+  confidence: number;
+  rationale: string;
+}
+
+export interface PlanHistoryItem {
+  version: number;
+  createdBy: string;
+  trigger?: string;
+  steps: PlanStep[];
+}
+
+export interface UserNoteItem {
+  id: string;
+  content: string;
+  status: "pending" | "delivered";
+}
+
+export interface ResearchLogEntry {
+  id: string;
+  type: "search" | "fetch" | "extract" | "notes" | "flagged";
+  title: string;
+  detail: string;
+  ts: string;
+}
+
+export interface BrowserState {
+  active: boolean;
+  sessionId: string | null;
+  url: string;
+  latestFrameB64: string | null;
+  actions: { action: string; detail: string; ts: string }[];
 }
 
 export interface TerminalCommandEntry {
@@ -57,10 +100,22 @@ export interface TaskViewState {
   finalSummary: string | null;
   error: string | null;
   lastSeq: number;
+  route: RouteInfo | null;
+  planSteps: PlanStep[];
+  planVersion: number;
+  planHistory: PlanHistoryItem[];
+  awaitingPlanApproval: boolean;
+  activePlanStepId: string | null;
+  pendingClarification: PendingClarification | null;
+  userNotes: UserNoteItem[];
+  researchLog: ResearchLogEntry[];
+  sourcesCount: number;
+  browser: BrowserState;
 }
 
 export type TaskAction =
   | { type: "reset"; taskId: string | null; goal?: string; model?: string; status?: TaskStatus }
   | { type: "hydrate_approval"; approval: Approval }
+  | { type: "hydrate_clarification"; clarification: PendingClarification }
   | { type: "hydrate_changes"; changes: FileChange[] }
   | { type: "event"; envelope: EventEnvelope };

@@ -1,18 +1,23 @@
 import { useEffect, useState } from "react";
-import { Code2, FileDiff, Terminal } from "lucide-react";
+import { BookOpen, Code2, FileDiff, Globe, ListChecks, Terminal } from "lucide-react";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
+import { apiClient } from "../api/client";
 import { ProjectSocket } from "../realtime/projectSocket";
 import { useTaskStream } from "../realtime/useTaskStream";
 import { useAppStore } from "../store/useAppStore";
 import { AgentTimeline } from "./AgentTimeline";
 import { ApprovalBanner } from "./ApprovalBanner";
+import { BrowserPanel } from "./BrowserPanel";
 import { ChangesPanel } from "./ChangesPanel";
+import { ClarificationCard } from "./ClarificationCard";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { FileTreeEditor } from "./FileTreeEditor";
+import { PlanPanel } from "./PlanPanel";
+import { SourcesPanel } from "./SourcesPanel";
 import { TerminalPanel } from "./TerminalPanel";
 import { TopBar } from "./TopBar";
 
-type RightTab = "files" | "terminal" | "changes";
+type RightTab = "files" | "plan" | "terminal" | "changes" | "sources" | "browser";
 
 export function WorkspaceView() {
   const {
@@ -113,6 +118,18 @@ export function WorkspaceView() {
                     }}
                   />
                 )}
+                {taskState.pendingClarification && activeTaskId && (
+                  <ClarificationCard
+                    clarification={taskState.pendingClarification}
+                    onAnswer={async (answer) => {
+                      await apiClient.answerClarification(
+                        activeTaskId,
+                        taskState.pendingClarification!.id,
+                        answer,
+                      );
+                    }}
+                  />
+                )}
                 <div className="min-h-0 flex-1">
                   <AgentTimeline
                     taskState={taskState}
@@ -125,6 +142,24 @@ export function WorkspaceView() {
                       if (!activeProjectId) return;
                       await startTask(activeProjectId, goal, budgets);
                     }}
+                    onRerunWithIntent={async (goal, forcedIntent) => {
+                      if (!activeProjectId) return;
+                      const created = await apiClient.createTask(activeProjectId, {
+                        goal,
+                        model: selectedModel,
+                        orchestrated: true,
+                        forced_intent: forcedIntent,
+                      });
+                      await fetchTasks(activeProjectId);
+                      useAppStore.getState().selectTask(activeProjectId, created.id);
+                    }}
+                    onQueueNote={
+                      activeTaskId
+                        ? async (content) => {
+                            await apiClient.queueUserNote(activeTaskId, content);
+                          }
+                        : undefined
+                    }
                     onRollback={
                       activeTaskId
                         ? async (toStep) => {
@@ -166,6 +201,26 @@ export function WorkspaceView() {
                   <button
                     type="button"
                     role="tab"
+                    aria-selected={rightTab === "plan"}
+                    onClick={() => setRightTab("plan")}
+                    className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium ${
+                      rightTab === "plan"
+                        ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-slate-100"
+                        : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                    }`}
+                  >
+                    <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
+                    Plan
+                    {taskState.planSteps.length > 0 && (
+                      <span className="rounded-full bg-slate-200 px-1.5 text-[10px] dark:bg-slate-700">
+                        {taskState.planSteps.filter((s) => s.status === "done").length}/
+                        {taskState.planSteps.length}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
                     aria-selected={rightTab === "terminal"}
                     onClick={() => setRightTab("terminal")}
                     className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium ${
@@ -201,6 +256,39 @@ export function WorkspaceView() {
                       </span>
                     )}
                   </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={rightTab === "sources"}
+                    onClick={() => setRightTab("sources")}
+                    className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium ${
+                      rightTab === "sources"
+                        ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-slate-100"
+                        : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                    }`}
+                  >
+                    <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                    Sources
+                    {taskState.sourcesCount > 0 && (
+                      <span className="rounded-full bg-slate-200 px-1.5 text-[10px] dark:bg-slate-700">
+                        {taskState.sourcesCount}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={rightTab === "browser"}
+                    onClick={() => setRightTab("browser")}
+                    className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium ${
+                      rightTab === "browser"
+                        ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-slate-100"
+                        : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                    }`}
+                  >
+                    <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                    Browser
+                  </button>
                 </div>
 
                 <div className="relative min-h-0 flex-1">
@@ -213,10 +301,26 @@ export function WorkspaceView() {
                       theme={theme}
                     />
                   )}
+                  {rightTab === "plan" && (
+                    <PlanPanel
+                      taskId={activeTaskId}
+                      steps={taskState.planSteps}
+                      planVersion={taskState.planVersion}
+                      planHistory={taskState.planHistory}
+                      awaitingApproval={taskState.awaitingPlanApproval}
+                      activeStepId={taskState.activePlanStepId}
+                    />
+                  )}
                   {rightTab === "terminal" && (
                     <TerminalPanel entries={taskState.terminalEntries} />
                   )}
                   {rightTab === "changes" && <ChangesPanel changes={taskState.fileChanges} />}
+                  {rightTab === "sources" && (
+                    <SourcesPanel taskId={activeTaskId} sourcesCount={taskState.sourcesCount} />
+                  )}
+                  {rightTab === "browser" && (
+                    <BrowserPanel taskId={activeTaskId} browser={taskState.browser} />
+                  )}
                 </div>
               </div>
             </ErrorBoundary>

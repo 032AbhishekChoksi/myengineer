@@ -137,6 +137,9 @@ export interface TaskCreate {
   goal: string;
   model?: string | null;
   budgets?: TaskBudgets | null;
+  orchestrated?: boolean;
+  forced_intent?: string | null;
+  parent_task_id?: string | null;
 }
 
 export interface Approval {
@@ -165,8 +168,14 @@ export interface Task {
   cost_usd: number;
   final_summary: string | null;
   error: string | null;
+  intent?: string | null;
+  state?: string;
+  plan_version?: number;
+  parent_task_id?: string | null;
+  route_json?: Record<string, unknown> | null;
   created_at: string;
   pending_approvals?: Approval[];
+  pending_clarifications?: PendingClarification[];
 }
 
 export interface TaskPage {
@@ -215,4 +224,67 @@ export interface EventEnvelope {
   type: string;
   ts: string;
   payload: Record<string, unknown>;
+}
+
+export type PlanStepKind = "research" | "implement" | "verify" | "explain";
+export type PlanStepComplexity = "low" | "medium" | "high";
+export type PlanStepStatus =
+  | "pending"
+  | "in_progress"
+  | "done"
+  | "failed"
+  | "skipped"
+  | "blocked";
+
+export interface PlanStep {
+  id: string;
+  title: string;
+  description: string;
+  kind: PlanStepKind;
+  acceptance_criteria: string[];
+  depends_on: string[];
+  complexity: PlanStepComplexity;
+  status: PlanStepStatus;
+}
+
+export interface PlanVersion {
+  id: string;
+  task_id: string;
+  version: number;
+  goal: string;
+  plan_json: {
+    goal: string;
+    assumptions: string[];
+    open_questions: string[];
+    steps: PlanStep[];
+    tech_choices: Record<string, string>;
+  };
+  created_by: string;
+  created_at: string;
+}
+
+export interface PlanStepState {
+  step_id: string;
+  status: PlanStepStatus;
+  started_at: string | null;
+  ended_at: string | null;
+  summary: string | null;
+  attempts: number;
+  tokens: number;
+  cost_usd: number;
+  error: string | null;
+}
+
+export interface TaskPlanPayload {
+  current: PlanVersion | null;
+  step_states: PlanStepState[];
+  history: PlanVersion[];
+}
+
+export interface PendingClarification {
+  id: string;
+  task_id: string;
+  question: string;
+  options_json: string[];
+  status: string;
 }

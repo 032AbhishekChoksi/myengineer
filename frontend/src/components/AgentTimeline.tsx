@@ -20,6 +20,8 @@ interface AgentTimelineProps {
   selectedModel: string;
   onSelectModel: (modelId: string) => void;
   onStartTask: (goal: string, budgets?: TaskBudgets) => Promise<void>;
+  onRerunWithIntent?: (goal: string, forcedIntent: string) => Promise<void>;
+  onQueueNote?: (content: string) => Promise<void>;
   onRollback?: (toStep: number) => Promise<void>;
   isProjectRunning: boolean;
   disabled: boolean;
@@ -157,11 +159,14 @@ export function AgentTimeline({
   selectedModel,
   onSelectModel,
   onStartTask,
+  onRerunWithIntent,
+  onQueueNote,
   onRollback,
   isProjectRunning,
   disabled,
 }: AgentTimelineProps) {
   const [goalInput, setGoalInput] = useState("");
+  const [noteInput, setNoteInput] = useState("");
   const [showBudgets, setShowBudgets] = useState(false);
   const [maxSteps, setMaxSteps] = useState("40");
   const [starting, setStarting] = useState(false);
@@ -227,10 +232,86 @@ export function AgentTimeline({
 
         {taskState.taskId && (
           <div className="rounded-lg border border-blue-200 bg-blue-50/60 px-3.5 py-2.5 text-sm dark:border-blue-900 dark:bg-blue-950/30">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-blue-700 dark:text-blue-300">
-              Goal
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-blue-700 dark:text-blue-300">
+                  Goal
+                </span>
+                {taskState.route && (
+                  <span
+                    title={taskState.route.rationale}
+                    className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200"
+                  >
+                    {taskState.route.intent}
+                  </span>
+                )}
+              </div>
+              {taskState.route && onRerunWithIntent && !isProjectRunning && (
+                <select
+                  aria-label="Re-run with different intent"
+                  defaultValue=""
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val) {
+                      void onRerunWithIntent(taskState.goal, val);
+                      e.target.value = "";
+                    }
+                  }}
+                  className="rounded border border-blue-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-700 dark:border-blue-800 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  <option value="">Wrong intent? Re-run as...</option>
+                  <option value="build">build</option>
+                  <option value="add_feature">add_feature</option>
+                  <option value="fix_bug">fix_bug</option>
+                  <option value="run_or_test">run_or_test</option>
+                  <option value="explain">explain</option>
+                  <option value="research">research</option>
+                </select>
+              )}
             </div>
             <div className="mt-0.5 text-slate-900 dark:text-slate-100">{taskState.goal}</div>
+            {taskState.route?.rationale && (
+              <div className="mt-1 text-[11px] text-slate-500">{taskState.route.rationale}</div>
+            )}
+            {taskState.planSteps.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-blue-200/70 pt-1.5 text-[11px] dark:border-blue-900/60">
+                <span className="font-medium text-slate-600 dark:text-slate-300">
+                  Plan v{taskState.planVersion}:
+                </span>
+                {taskState.planSteps.map((ps) => (
+                  <span
+                    key={ps.id}
+                    className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                      ps.status === "done"
+                        ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+                        : ps.status === "in_progress"
+                          ? "bg-blue-200 text-blue-900 dark:bg-blue-900 dark:text-blue-100"
+                          : ps.status === "failed"
+                            ? "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200"
+                            : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                    }`}
+                  >
+                    {ps.id}:{ps.status}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {taskState.userNotes.length > 0 && (
+          <div className="space-y-1">
+            {taskState.userNotes.map((n) => (
+              <div
+                key={n.id}
+                className="flex items-center justify-between rounded border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-800 dark:bg-slate-900"
+              >
+                <span>Note: {n.content}</span>
+                <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] uppercase dark:bg-slate-800">
+                  {n.status}
+                </span>
+              </div>
+            ))}
           </div>
         )}
 
@@ -337,11 +418,44 @@ export function AgentTimeline({
         </div>
       )}
 
-      {/* Goal input bar */}
-      <form
-        onSubmit={(e) => void handleSubmit(e)}
-        className="border-t border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-950"
-      >
+      {/* Goal / mid-task note input bar */}
+      {isProjectRunning && onQueueNote ? (
+        <div className="flex items-center gap-2 border-t border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-950">
+          <input
+            type="text"
+            value={noteInput}
+            onChange={(e) => setNoteInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && noteInput.trim()) {
+                e.preventDefault();
+                const val = noteInput.trim();
+                setNoteInput("");
+                void onQueueNote(val);
+              }
+            }}
+            placeholder="Send a mid-task note (delivered at next step boundary)..."
+            aria-label="Mid-task note"
+            className="flex-1 rounded-md border border-slate-300 bg-transparent px-3 py-1.5 text-xs dark:border-slate-700"
+          />
+          <button
+            type="button"
+            disabled={!noteInput.trim()}
+            onClick={() => {
+              const val = noteInput.trim();
+              if (!val) return;
+              setNoteInput("");
+              void onQueueNote(val);
+            }}
+            className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+          >
+            Queue Note
+          </button>
+        </div>
+      ) : (
+        <form
+          onSubmit={(e) => void handleSubmit(e)}
+          className="border-t border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-950"
+        >
         {showBudgets && (
           <div className="mb-2 flex items-center gap-3 text-xs">
             <label className="flex items-center gap-1.5">
@@ -416,6 +530,7 @@ export function AgentTimeline({
           </div>
         </div>
       </form>
+      )}
     </div>
   );
 }

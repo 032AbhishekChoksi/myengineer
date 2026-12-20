@@ -11,6 +11,8 @@ import type {
   MessagePage,
   ModelInfo,
   ModelRolesPayload,
+  PlanStep,
+  PlanVersion,
   Project,
   ProjectCreate,
   ProviderStatus,
@@ -20,6 +22,7 @@ import type {
   Task,
   TaskCreate,
   TaskPage,
+  TaskPlanPayload,
   UsageSummary,
 } from "./types";
 
@@ -207,6 +210,42 @@ export const apiClient = {
     return request<FileContent>(`/api/projects/${projectId}/files/content`, {
       method: "PUT",
       body: JSON.stringify({ path, content, if_match_etag: ifMatchEtag }),
+    });
+  },
+  getTaskPlan(taskId: string): Promise<TaskPlanPayload> {
+    return request<TaskPlanPayload>(`/api/tasks/${taskId}/plan`);
+  },
+  editTaskPlan(taskId: string, steps: PlanStep[]): Promise<PlanVersion> {
+    return request<PlanVersion>(`/api/tasks/${taskId}/plan`, {
+      method: "PUT",
+      body: JSON.stringify({ steps }),
+    });
+  },
+  approveTaskPlan(taskId: string, approved = true): Promise<{ task_id: string; approved: boolean }> {
+    return request<{ task_id: string; approved: boolean }>(`/api/tasks/${taskId}/plan/approve`, {
+      method: "POST",
+      body: JSON.stringify({ approved }),
+    });
+  },
+  answerClarification(taskId: string, clarificationId: string, answer: string): Promise<unknown> {
+    return request(`/api/tasks/${taskId}/clarifications/${clarificationId}`, {
+      method: "POST",
+      body: JSON.stringify({ answer }),
+    });
+  },
+  queueUserNote(taskId: string, content: string): Promise<{ id: string; status: string }> {
+    return request(`/api/tasks/${taskId}/notes`, {
+      method: "POST",
+      body: JSON.stringify({ content }),
+    });
+  },
+  updateProjectSettings(
+    projectId: string,
+    settings: Record<string, unknown>,
+  ): Promise<Project> {
+    return request<Project>(`/api/projects/${projectId}/settings`, {
+      method: "PATCH",
+      body: JSON.stringify(settings),
     });
   },
   async streamChat(

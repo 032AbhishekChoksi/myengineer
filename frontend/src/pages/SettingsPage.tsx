@@ -16,6 +16,14 @@ export function SettingsPage() {
   >({});
   const [testing, setTesting] = useState<Record<string, boolean>>({});
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [searchProvider, setSearchProvider] = useState("duckduckgo");
+  const [browserEnabled, setBrowserEnabled] = useState(false);
+  const [respectRobots, setRespectRobots] = useState(true);
+  const [maxSearches, setMaxSearches] = useState("8");
+  const [searchTestResult, setSearchTestResult] = useState<{
+    ok: boolean;
+    error: string | null;
+  } | null>(null);
 
   async function loadAll() {
     const [provList, modelList, rolePayload] = await Promise.all([
@@ -35,6 +43,16 @@ export function SettingsPage() {
 
   useEffect(() => {
     void loadAll();
+    void fetch("/api/settings/search")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: Record<string, unknown> | null) => {
+        if (!d) return;
+        if (typeof d.provider === "string") setSearchProvider(d.provider);
+        if (typeof d.browser_enabled === "boolean") setBrowserEnabled(d.browser_enabled);
+        if (typeof d.respect_robots === "boolean") setRespectRobots(d.respect_robots);
+        if (typeof d.max_searches === "number") setMaxSearches(String(d.max_searches));
+      })
+      .catch(() => {});
   }, []);
 
   async function handleSaveProvider(provider: string) {
@@ -255,6 +273,94 @@ export function SettingsPage() {
                 </div>
               );
             })}
+          </div>
+        </section>
+
+        <section aria-labelledby="search-heading" className="space-y-4">
+          <h2 id="search-heading" className="text-base font-semibold">
+            Web Research & Browser Settings
+          </h2>
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center gap-4 text-sm">
+              <label className="flex items-center gap-2">
+                <span>Search Provider:</span>
+                <select
+                  value={searchProvider}
+                  onChange={(e) => setSearchProvider(e.target.value)}
+                  className="rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-700 dark:bg-slate-950"
+                >
+                  <option value="duckduckgo">DuckDuckGo Lite (Keyless)</option>
+                  <option value="searxng">SearXNG (Self-hosted)</option>
+                  <option value="brave">Brave Search</option>
+                  <option value="tavily">Tavily</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-2">
+                <span>Max searches/task:</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={maxSearches}
+                  onChange={(e) => setMaxSearches(e.target.value)}
+                  className="w-16 rounded border border-slate-300 bg-transparent px-2 py-1 dark:border-slate-700"
+                />
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center gap-6 text-sm">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={browserEnabled}
+                  onChange={(e) => setBrowserEnabled(e.target.checked)}
+                />
+                <span>Enable isolated browser worker escalation</span>
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={respectRobots}
+                  onChange={(e) => setRespectRobots(e.target.checked)}
+                />
+                <span>Respect robots.txt</span>
+              </label>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void fetch("/api/settings/search", {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      provider: searchProvider,
+                      browser_enabled: browserEnabled,
+                      respect_robots: respectRobots,
+                      max_searches: Number.parseInt(maxSearches, 10) || 8,
+                    }),
+                  }).then(() => setStatusMsg("Saved search & research settings."));
+                }}
+                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500"
+              >
+                Save Research Settings
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void fetch("/api/settings/search/test", { method: "POST" })
+                    .then((r) => r.json())
+                    .then((res: { ok: boolean; error: string | null }) => setSearchTestResult(res));
+                }}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+              >
+                Test Search
+              </button>
+              {searchTestResult && (
+                <span className="text-xs">
+                  {searchTestResult.ok ? "Search OK" : (searchTestResult.error ?? "Failed")}
+                </span>
+              )}
+            </div>
           </div>
         </section>
       </div>

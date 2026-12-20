@@ -1,4 +1,4 @@
-import type { EventEnvelope } from "../api/types";
+import type { EventEnvelope, PlanStep } from "../api/types";
 import type { TaskAction, TaskViewState, TimelineStep } from "./types";
 
 const MAX_TIMELINE_STEPS = 500;
@@ -26,6 +26,23 @@ export function createInitialTaskViewState(
     finalSummary: null,
     error: null,
     lastSeq: 0,
+    route: null,
+    planSteps: [],
+    planVersion: 0,
+    planHistory: [],
+    awaitingPlanApproval: false,
+    activePlanStepId: null,
+    pendingClarification: null,
+    userNotes: [],
+    researchLog: [],
+    sourcesCount: 0,
+    browser: {
+      active: false,
+      sessionId: null,
+      url: "",
+      latestFrameB64: null,
+      actions: [],
+    },
   };
 }
 
@@ -48,12 +65,15 @@ function getOrCreateStep(steps: TimelineStep[], stepNum: number): { next: Timeli
 }
 
 function applyEvent(state: TaskViewState, env: EventEnvelope): TaskViewState {
-  if (env.seq <= state.lastSeq) {
+  if (env.seq > 0 && env.seq <= state.lastSeq) {
     return state;
   }
 
   const p = env.payload;
-  const base: TaskViewState = { ...state, lastSeq: env.seq };
+  const base: TaskViewState = {
+    ...state,
+    lastSeq: env.seq > 0 ? env.seq : state.lastSeq,
+  };
 
   switch (env.type) {
     case "task_started":
@@ -263,6 +283,247 @@ function applyEvent(state: TaskViewState, env: EventEnvelope): TaskViewState {
         outputTokens: Number(p.output_tokens ?? state.outputTokens),
         costUsd: Number(p.cost_usd ?? state.costUsd),
         pendingApproval: null,
+        awaitingPlanApproval: false,
+        pendingClarification: null,
+      };
+
+    case "route_decided":
+      return {
+        ...base,
+        route: {
+          intent: String(p.intent ?? "build"),
+          confidence: Number(p.confidence ?? 1),
+          rationale: String(p.rationale ?? ""),
+        },
+      };
+
+    case "plan_created":
+    case "plan_revised": {
+      const steps = (p.steps as PlanStep[]) ?? [];
+      const version = Number(p.version ?? state.planVersion + 1);
+      const createdBy = String(p.created_by ?? "planner");
+      const trigger = p.trigger ? String(p.trigger) : undefined;
+      return {
+        ...base,
+        planSteps: steps,
+        planVersion: version,
+        awaitingPlanApproval: false,
+        planHistory: [
+          ...state.planHistory,
+          { version, createdBy, trigger, steps },
+        ],
+      };
+    }
+
+    case "plan_approval_requested":
+      return {
+        ...base,
+        awaitingPlanApproval: true,
+      };
+
+    case "step_started": {
+      const sid = String(p.plan_step_id ?? "");
+      return {
+        ...base,
+        activePlanStepId: sid,
+        planSteps: state.planSteps.map((s) =>
+          s.id === sid ? { ...s, status: "in_progress" } : s,
+        ),
+      };
+    }
+
+    case "step_finished": {
+      const sid = String(p.plan_step_id ?? "");
+      const st = (p.status as PlanStep["status"]) ?? "done";
+      return {
+        ...base,
+        activePlanStepId: state.activePlanStepId === sid ? null : state.activePlanStepId,
+        planSteps: state.planSteps.map((s) => (s.id === sid ? { ...s, status: st } : s)),
+      };
+    }
+
+    case "clarification_requested":
+      return {
+        ...base,
+        pendingClarification: {
+          id: String(p.clarification_id ?? ""),
+          task_id: state.taskId ?? "",
+          question: String(p.question ?? ""),
+          options_json: (p.options as string[]) ?? [],
+          status: "pending",
+        },
+      };
+
+    case "clarification_answered":
+      return {
+        ...base,
+        pendingClarification: null,
+      };
+
+    case "user_note_queued":
+      return {
+        ...base,
+        userNotes: [
+          ...state.userNotes,
+          {
+            id: String(p.note_id ?? ""),
+            content: String(p.content ?? ""),
+            status: "pending",
+          },
+        ],
+      };
+
+    case "user_note_delivered": {
+      const nid = String(p.note_id ?? "");
+      return {
+        ...base,
+        userNotes: state.userNotes.map((n) =>
+          n.id === nid ? { ...n, status: "delivered" } : n,
+        ),
+      };
+    }
+
+    case "search_started":
+      return {
+        ...base,
+        researchLog: [
+          ...state.researchLog,
+          {
+            id: `sr-${env.seq}`,
+            type: "search",
+            title: `Search (${String(p.provider ?? "")})`,
+            detail: String(p.query ?? ""),
+            ts: env.ts,
+          },
+        ],
+      };
+
+    case "search_results":
+      return {
+        ...base,
+        researchLog: [
+          ...state.researchLog,
+          {
+            id: `sres-${env.seq}`,
+            type: "search",
+            title: `Results: ${Number(p.result_count ?? 0)}${p.from_cache ? " (cached)" : ""}`,
+            detail: String(p.query ?? ""),
+            ts: env.ts,
+          },
+        ],
+      };
+
+    case "page_fetch_finished":
+      return {
+        ...base,
+        researchLog: [
+          ...state.researchLog,
+          {
+            id: `pf-${env.seq}`,
+            type: "fetch",
+            title: `Fetched ${String(p.method ?? "static")} (${Number(p.status ?? 0)})`,
+            detail: String(p.url ?? ""),
+            ts: env.ts,
+          },
+        ],
+      };
+
+    case "extraction_finished":
+      return {
+        ...base,
+        researchLog: [
+          ...state.researchLog,
+          {
+            id: `ex-${env.seq}`,
+            type: "extract",
+            title: String(p.title ?? "Extracted page"),
+            detail: `${Number(p.word_count ?? 0)} words · quality ${Number(p.quality_score ?? 0).toFixed(2)}`,
+            ts: env.ts,
+          },
+        ],
+      };
+
+    case "untrusted_content_flagged":
+      return {
+        ...base,
+        researchLog: [
+          ...state.researchLog,
+          {
+            id: `uf-${env.seq}`,
+            type: "flagged",
+            title: "Prompt-injection pattern flagged",
+            detail: `${String(p.url ?? "")} (${((p.flags as string[]) ?? []).join(", ")})`,
+            ts: env.ts,
+          },
+        ],
+      };
+
+    case "research_notes":
+      return {
+        ...base,
+        researchLog: [
+          ...state.researchLog,
+          {
+            id: `rn-${env.seq}`,
+            type: "notes",
+            title: `Research synthesized (confidence ${Number(p.confidence ?? 0).toFixed(2)})`,
+            detail: String(p.question ?? ""),
+            ts: env.ts,
+          },
+        ],
+      };
+
+    case "sources_updated":
+      return {
+        ...base,
+        sourcesCount: Number(p.count ?? state.sourcesCount),
+      };
+
+    case "browser_session_started":
+      return {
+        ...base,
+        browser: {
+          ...state.browser,
+          active: true,
+          sessionId: String(p.session_id ?? ""),
+        },
+      };
+
+    case "browser_frame":
+      return {
+        ...base,
+        browser: {
+          ...state.browser,
+          active: true,
+          sessionId: String(p.session_id ?? state.browser.sessionId ?? ""),
+          url: String(p.url ?? state.browser.url),
+          latestFrameB64: String(p.image_b64 ?? ""),
+        },
+      };
+
+    case "browser_action":
+      return {
+        ...base,
+        browser: {
+          ...state.browser,
+          actions: [
+            ...state.browser.actions.slice(-49),
+            {
+              action: String(p.action ?? ""),
+              detail: String(p.detail ?? ""),
+              ts: env.ts,
+            },
+          ],
+        },
+      };
+
+    case "browser_session_closed":
+      return {
+        ...base,
+        browser: {
+          ...state.browser,
+          active: false,
+        },
       };
 
     default:
@@ -290,6 +551,12 @@ export function taskEventsReducer(state: TaskViewState, action: TaskAction): Tas
           risk: "dangerous",
           reason: "Awaiting user approval",
         },
+      };
+    case "hydrate_clarification":
+      if (action.clarification.status !== "pending") return state;
+      return {
+        ...state,
+        pendingClarification: action.clarification,
       };
     case "hydrate_changes":
       return { ...state, fileChanges: action.changes };
