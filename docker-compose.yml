@@ -1,0 +1,25 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: development
+      DATABASE_URL: sqlite+aiosqlite:///./data/myengineer.db
+      DATA_DIR: /app/data
+      SECRET_KEY_FILE: /app/data/secret.key
+      CORS_ORIGINS: http://localhost:5173,http://localhost:3000
+    volumes:
+      - myengineer_data:/app/data
+
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+
+volumes:
+  myengineer_data:

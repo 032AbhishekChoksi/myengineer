@@ -1,0 +1,38 @@
+.PHONY: install migrate dev dev-backend dev-frontend test lint typecheck format clean
+
+install:
+	cd backend && uv sync --all-extras
+	cd frontend && npm install
+
+migrate:
+	cd backend && uv run alembic upgrade head
+
+dev:
+	$(MAKE) -j2 dev-backend dev-frontend
+
+dev-backend:
+	cd backend && uv run uvicorn app.main:create_app --factory --reload --host 0.0.0.0 --port 8000
+
+dev-frontend:
+	cd frontend && npm run dev
+
+test:
+	cd backend && uv run pytest
+
+lint:
+	cd backend && uv run ruff check app tests
+	cd backend && uv run ruff format --check app tests
+	cd frontend && npm run lint
+
+typecheck:
+	cd backend && uv run mypy --strict app
+	cd frontend && npm run typecheck
+
+format:
+	cd backend && uv run ruff check --fix app tests
+	cd backend && uv run ruff format app tests
+	cd frontend && npm run format
+
+clean:
+	rm -rf backend/.pytest_cache backend/.mypy_cache backend/.ruff_cache backend/htmlcov backend/.coverage
+	rm -rf frontend/dist
