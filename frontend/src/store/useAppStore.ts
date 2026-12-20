@@ -1,11 +1,21 @@
 import { create } from "zustand";
 import { apiClient, ApiError } from "../api/client";
-import type { Message, ModelInfo, Project, ProjectCreate, StreamUsage } from "../api/types";
+import type {
+  Message,
+  ModelInfo,
+  Project,
+  ProjectCreate,
+  StreamUsage,
+  Task,
+  TaskBudgets,
+} from "../api/types";
 
 interface AppState {
   projects: Project[];
   activeProjectId: string | null;
   messagesByProject: Record<string, Message[]>;
+  tasksByProject: Record<string, Task[]>;
+  activeTaskIdByProject: Record<string, string | null>;
   models: ModelInfo[];
   selectedModel: string;
   loadingProjects: boolean;
@@ -28,6 +38,17 @@ interface AppState {
   createProject: (payload: ProjectCreate) => Promise<Project>;
   deleteProject: (projectId: string) => Promise<void>;
   fetchMessages: (projectId: string) => Promise<void>;
+  fetchTasks: (projectId: string) => Promise<void>;
+  selectTask: (projectId: string, taskId: string) => void;
+  startTask: (projectId: string, goal: string, budgets?: TaskBudgets) => Promise<Task>;
+  cancelTask: (taskId: string) => Promise<void>;
+  decideApproval: (
+    taskId: string,
+    approvalId: string,
+    decision: "approve" | "deny",
+    reason?: string,
+  ) => Promise<void>;
+  rollbackTask: (taskId: string, toStep: number) => Promise<void>;
   startChatStream: (projectId: string, content: string) => Promise<void>;
   stopChatStream: () => void;
 }
@@ -58,6 +79,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   projects: [],
   activeProjectId: null,
   messagesByProject: {},
+  tasksByProject: {},
+  activeTaskIdByProject: {},
   models: [],
   selectedModel: "fake/fake-coding",
   loadingProjects: false,
@@ -108,7 +131,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           : (projects[0]?.id ?? null);
       set({ projects, activeProjectId: nextActive, loadingProjects: false });
       if (nextActive) {
-        await get().fetchMessages(nextActive);
+        await Promise.all([get().fetchMessages(nextActive), get().fetchTasks(nextActive)]);
       }
     } catch (err) {
       set({ error: formatError(err), loadingProjects: false });
@@ -117,7 +140,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   selectProject: async (projectId: string) => {
     set({ activeProjectId: projectId, error: null, streamError: null });
-    await get().fetchMessages(projectId);
+    await Promise.all([get().fetchMessages(projectId), get().fetchTasks(projectId)]);
   },
 
   createProject: async (payload: ProjectCreate) => {
@@ -167,6 +190,83 @@ export const useAppStore = create<AppState>((set, get) => ({
       }));
     } catch (err) {
       set({ error: formatError(err), loadingMessages: false });
+    }
+  },
+
+  fetchTasks: async (projectId: string) => {
+    try {
+      const page = await apiClient.listTasks(projectId);
+      set((state) => {
+        const current = state.activeTaskIdByProject[projectId];
+        const exists = current && page.items.some((t) => t.id === current);
+        const nextTaskId = exists ? current : (page.items[0]?.id ?? null);
+        return {
+          tasksByProject: { ...state.tasksByProject, [projectId]: page.items },
+          activeTaskIdByProject: { ...state.activeTaskIdByProject, [projectId]: nextTaskId },
+        };
+      });
+    } catch (err) {
+      set({ error: formatError(err) });
+    }
+  },
+
+  selectTask: (projectId: string, taskId: string) => {
+    set((state) => ({
+      activeTaskIdByProject: { ...state.activeTaskIdByProject, [projectId]: taskId },
+    }));
+  },
+
+  startTask: async (projectId: string, goal: string, budgets?: TaskBudgets) => {
+    set({ error: null });
+    try {
+      const task = await apiClient.createTask(projectId, {
+        goal,
+        model: get().selectedModel,
+        budgets: budgets ?? null,
+      });
+      set((state) => ({
+        tasksByProject: {
+          ...state.tasksByProject,
+          [projectId]: [task, ...(state.tasksByProject[projectId] ?? [])],
+        },
+        activeTaskIdByProject: {
+          ...state.activeTaskIdByProject,
+          [projectId]: task.id,
+        },
+      }));
+      return task;
+    } catch (err) {
+      set({ error: formatError(err) });
+      throw err;
+    }
+  },
+
+  cancelTask: async (taskId: string) => {
+    try {
+      await apiClient.cancelTask(taskId);
+    } catch (err) {
+      set({ error: formatError(err) });
+    }
+  },
+
+  decideApproval: async (
+    taskId: string,
+    approvalId: string,
+    decision: "approve" | "deny",
+    reason?: string,
+  ) => {
+    try {
+      await apiClient.decideApproval(taskId, approvalId, decision, reason);
+    } catch (err) {
+      set({ error: formatError(err) });
+    }
+  },
+
+  rollbackTask: async (taskId: string, toStep: number) => {
+    try {
+      await apiClient.rollbackTask(taskId, toStep);
+    } catch (err) {
+      set({ error: formatError(err) });
     }
   },
 

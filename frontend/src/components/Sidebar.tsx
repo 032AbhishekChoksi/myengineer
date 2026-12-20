@@ -7,9 +7,12 @@ export function Sidebar() {
   const {
     projects,
     activeProjectId,
+    tasksByProject,
+    activeTaskIdByProject,
     theme,
     toggleTheme,
     selectProject,
+    selectTask,
     createProject,
     deleteProject,
   } = useAppStore();
@@ -103,6 +106,40 @@ export function Sidebar() {
               );
             })}
           </ul>
+        )}
+
+        {activeProjectId && (tasksByProject[activeProjectId]?.length ?? 0) > 0 && (
+          <div className="mt-4 border-t border-slate-200 pt-3 dark:border-slate-800">
+            <div className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              Task History
+            </div>
+            <ul className="space-y-1">
+              {(tasksByProject[activeProjectId] ?? []).map((t) => {
+                const isSelected = activeTaskIdByProject[activeProjectId] === t.id;
+                return (
+                  <li key={t.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        selectTask(activeProjectId, t.id);
+                        navigate("/");
+                      }}
+                      className={`flex w-full items-center justify-between gap-1.5 rounded px-2.5 py-1.5 text-left text-xs ${
+                        isSelected
+                          ? "bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
+                          : "text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800"
+                      }`}
+                    >
+                      <span className="truncate">{t.goal}</span>
+                      <span className="shrink-0 text-[10px] uppercase text-slate-400">
+                        {t.status === "waiting_approval" ? "appr" : t.status.slice(0, 4)}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         )}
       </nav>
 

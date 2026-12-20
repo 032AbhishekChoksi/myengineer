@@ -1,5 +1,10 @@
 import type {
   ApiErrorEnvelope,
+  Approval,
+  EventEnvelope,
+  FileChange,
+  FileContent,
+  FileTreeNode,
   HealthStatus,
   Message,
   MessageCreate,
@@ -10,7 +15,11 @@ import type {
   ProjectCreate,
   ProviderStatus,
   ProviderTestResult,
+  RollbackResponse,
   StreamUsage,
+  Task,
+  TaskCreate,
+  TaskPage,
   UsageSummary,
 } from "./types";
 
@@ -138,6 +147,67 @@ export const apiClient = {
     if (projectId) params.set("project_id", projectId);
     const qs = params.toString();
     return request<UsageSummary>(`/api/llm/usage${qs ? `?${qs}` : ""}`);
+  },
+  createTask(projectId: string, payload: TaskCreate): Promise<Task> {
+    return request<Task>(`/api/projects/${projectId}/tasks`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+  listTasks(projectId: string, limit = 30, offset = 0): Promise<TaskPage> {
+    return request<TaskPage>(
+      `/api/projects/${projectId}/tasks?limit=${limit}&offset=${offset}`,
+    );
+  },
+  getTask(taskId: string): Promise<Task> {
+    return request<Task>(`/api/tasks/${taskId}`);
+  },
+  cancelTask(taskId: string): Promise<Task> {
+    return request<Task>(`/api/tasks/${taskId}/cancel`, { method: "POST" });
+  },
+  decideApproval(
+    taskId: string,
+    approvalId: string,
+    decision: "approve" | "deny",
+    reason?: string,
+  ): Promise<Approval> {
+    return request<Approval>(`/api/tasks/${taskId}/approvals/${approvalId}`, {
+      method: "POST",
+      body: JSON.stringify({ decision, reason: reason ?? null }),
+    });
+  },
+  getTaskEvents(taskId: string, afterSeq = 0, limit = 1000): Promise<EventEnvelope[]> {
+    return request<EventEnvelope[]>(
+      `/api/tasks/${taskId}/events?after_seq=${afterSeq}&limit=${limit}`,
+    );
+  },
+  getTaskChanges(taskId: string): Promise<FileChange[]> {
+    return request<FileChange[]>(`/api/tasks/${taskId}/changes`);
+  },
+  rollbackTask(taskId: string, toStep: number): Promise<RollbackResponse> {
+    return request<RollbackResponse>(`/api/tasks/${taskId}/rollback`, {
+      method: "POST",
+      body: JSON.stringify({ to_step: toStep }),
+    });
+  },
+  getProjectFiles(projectId: string): Promise<FileTreeNode[]> {
+    return request<FileTreeNode[]>(`/api/projects/${projectId}/files`);
+  },
+  getFileContent(projectId: string, path: string): Promise<FileContent> {
+    return request<FileContent>(
+      `/api/projects/${projectId}/files/content?path=${encodeURIComponent(path)}`,
+    );
+  },
+  putFileContent(
+    projectId: string,
+    path: string,
+    content: string,
+    ifMatchEtag: string,
+  ): Promise<FileContent> {
+    return request<FileContent>(`/api/projects/${projectId}/files/content`, {
+      method: "PUT",
+      body: JSON.stringify({ path, content, if_match_etag: ifMatchEtag }),
+    });
   },
   async streamChat(
     projectId: string,

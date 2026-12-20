@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
-import { ChatPanel } from "./components/ChatPanel";
 import { Sidebar } from "./components/Sidebar";
+import { WorkspaceView } from "./components/WorkspaceView";
 import { SettingsPage } from "./pages/SettingsPage";
 import { UsagePage } from "./pages/UsagePage";
 import { useAppStore } from "./store/useAppStore";
@@ -34,10 +34,10 @@ function WorkspaceShell() {
           </div>
         )}
         <Routes>
-          <Route path="/" element={<ChatPanel />} />
+          <Route path="/" element={<WorkspaceView />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/usage" element={<UsagePage />} />
-          <Route path="*" element={<ChatPanel />} />
+          <Route path="*" element={<WorkspaceView />} />
         </Routes>
       </div>
     </div>
