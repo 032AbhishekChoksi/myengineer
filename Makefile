@@ -1,4 +1,7 @@
-.PHONY: install migrate dev dev-backend dev-frontend test lint typecheck format clean
+.PHONY: install migrate dev dev-backend dev-frontend test lint typecheck format clean sandbox-image
+
+sandbox-image:
+	docker build -t myengineer-sandbox:latest ./sandbox-image
 
 install:
 	cd backend && uv sync --all-extras

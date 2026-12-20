@@ -25,20 +25,109 @@ class ImagePart(BaseModel):
     mime_type: str | None = None
 
 
-ContentPart = TextPart | ImagePart
+class ToolSpec(BaseModel):
+    """Provider-agnostic tool definition passed in LLMRequest.tools."""
+
+    name: str
+    description: str
+    parameters_json_schema: dict[str, Any] = Field(default_factory=dict)
+
+
+class ToolCall(BaseModel):
+    """A single tool invocation requested by the model."""
+
+    id: str
+    name: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    raw_arguments: str | None = None
+    parse_error: str | None = None
+
+
+class ToolCallDelta(BaseModel):
+    """Incremental streaming delta for a tool call."""
+
+    index: int = 0
+    id: str | None = None
+    name: str | None = None
+    arguments_delta: str = ""
+
+
+class ToolCallPart(BaseModel):
+    """Assistant message content part representing a tool call."""
+
+    type: Literal["tool_call"] = "tool_call"
+    id: str
+    name: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+class ToolResultPart(BaseModel):
+    """Tool result content part returned to the model."""
+
+    type: Literal["tool_result"] = "tool_result"
+    tool_call_id: str
+    content: str
+    is_error: bool = False
+
+
+class ToolResultMessage(BaseModel):
+    """Convenience message type representing a tool execution result."""
+
+    role: Literal["tool"] = "tool"
+    tool_call_id: str
+    content: str
+    is_error: bool = False
+
+    def text_content(self) -> str:
+        """Return the tool result content for token estimation."""
+        return self.content
+
+
+ContentPart = TextPart | ImagePart | ToolCallPart | ToolResultPart
 
 
 class ChatMessage(BaseModel):
-    """Provider-agnostic chat message supporting text or structured content parts."""
+    """Provider-agnostic chat message supporting text, tool calls, and tool results."""
 
-    role: Literal["system", "user", "assistant"]
+    role: Literal["system", "user", "assistant", "tool"]
     content: str | list[ContentPart]
 
     def text_content(self) -> str:
         """Return flattened text content for text-only providers or token estimation."""
         if isinstance(self.content, str):
             return self.content
-        return "\n".join(part.text for part in self.content if isinstance(part, TextPart))
+        parts: list[str] = []
+        for part in self.content:
+            if isinstance(part, TextPart):
+                parts.append(part.text)
+            elif isinstance(part, ToolResultPart):
+                parts.append(part.content)
+        return "\n".join(parts)
+
+    def tool_calls(self) -> list[ToolCall]:
+        """Extract any ToolCallParts from this message."""
+        if isinstance(self.content, str):
+            return []
+        return [
+            ToolCall(id=p.id, name=p.name, arguments=p.arguments)
+            for p in self.content
+            if isinstance(p, ToolCallPart)
+        ]
+
+    def tool_results(self) -> list[ToolResultPart]:
+        """Extract any ToolResultParts from this message."""
+        if isinstance(self.content, str):
+            return []
+        return [p for p in self.content if isinstance(p, ToolResultPart)]
+
+
+class ToolChoiceName(BaseModel):
+    """Explicit tool-choice target by tool name."""
+
+    name: str
+
+
+ToolChoice = Literal["auto", "none", "required"] | ToolChoiceName | dict[str, str]
 
 
 class LLMRequestMetadata(BaseModel):
@@ -52,11 +141,13 @@ class LLMRequest(BaseModel):
     """Normalized request passed to an LLMProvider."""
 
     model: str = ""
-    messages: list[ChatMessage]
+    messages: list[ChatMessage | ToolResultMessage]
     temperature: float = Field(default=0.2, ge=0.0, le=2.0)
     max_tokens: int | None = Field(default=None, gt=0)
     stop: list[str] | None = None
     response_schema: type[BaseModel] | None = None
+    tools: list[ToolSpec] | None = None
+    tool_choice: ToolChoice | None = None
     timeout_s: float = Field(default=60.0, gt=0.0)
     metadata: LLMRequestMetadata = Field(default_factory=LLMRequestMetadata)
 
@@ -78,6 +169,7 @@ class LLMResponse(BaseModel):
     model: str
     provider: str
     usage: TokenUsage
+    tool_calls: list[ToolCall] = Field(default_factory=list)
     finish_reason: str = "stop"
     latency_ms: int = 0
     raw_id: str | None = None
@@ -86,7 +178,9 @@ class LLMResponse(BaseModel):
 class StreamChunk(BaseModel):
     """Normalized streaming delta chunk."""
 
-    delta: str
+    delta: str = ""
+    tool_call_deltas: list[ToolCallDelta] = Field(default_factory=list)
+    tool_calls: list[ToolCall] = Field(default_factory=list)
     finish_reason: str | None = None
     usage: TokenUsage | None = None
 
@@ -102,6 +196,7 @@ class ModelInfo(BaseModel):
     input_cost_per_1m: float = 0.0
     output_cost_per_1m: float = 0.0
     supports_json_schema: bool = False
+    supports_tools: bool = True
     available: bool = False
 
 
@@ -235,3 +330,17 @@ class LLMStructuredOutputError(LLMError):
             status_code=422,
         )
         self.details = details
+
+
+class LLMCapabilityError(LLMError):
+    """Model or provider does not support a requested capability (e.g. tool calling)."""
+
+    def __init__(self, message: str, *, provider: str, model: str) -> None:
+        super().__init__(
+            code="llm_capability_error",
+            message=message,
+            provider=provider,
+            model=model,
+            retryable=False,
+            status_code=400,
+        )

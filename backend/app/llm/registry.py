@@ -41,6 +41,7 @@ class ModelRegistry:
                 input_cost_per_1m=float(entry.get("input_cost_per_1m", 0.0)),
                 output_cost_per_1m=float(entry.get("output_cost_per_1m", 0.0)),
                 supports_json_schema=bool(entry.get("supports_json_schema", False)),
+                supports_tools=bool(entry.get("supports_tools", True)),
             )
             self._models[info.id] = info
 

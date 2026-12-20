@@ -94,7 +94,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         msg = first_err.get("msg", "Validation error")
         detail = f"{loc}: {msg}" if loc else str(msg)
         return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             content=error_envelope("validation_error", detail, _request_id(request)),
         )
 

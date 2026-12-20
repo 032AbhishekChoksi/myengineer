@@ -24,6 +24,7 @@ from app.llm.retry import RetryPolicy, execute_with_retry
 from app.llm.types import (
     ChatMessage,
     LLMAuthError,
+    LLMCapabilityError,
     LLMError,
     LLMRequest,
     LLMResponse,
@@ -191,6 +192,12 @@ class LLMGateway:
             started = time.perf_counter()
             retries = 0
             try:
+                if req.tools and catalog_info is not None and not catalog_info.supports_tools:
+                    raise LLMCapabilityError(
+                        f"Model '{provider_name}/{model_name}' does not support tool calling",
+                        provider=provider_name,
+                        model=model_name,
+                    )
                 provider = await self.build_provider(provider_name)
                 provider_req = req.model_copy(update={"model": model_name})
 
@@ -378,6 +385,12 @@ class LLMGateway:
         """Stream completion chunks with cancellation propagation and usage recording."""
         candidates = await self._resolve_candidates(req, role)
         provider_name, model_name, catalog_info = candidates[0]
+        if req.tools and catalog_info is not None and not catalog_info.supports_tools:
+            raise LLMCapabilityError(
+                f"Model '{provider_name}/{model_name}' does not support tool calling",
+                provider=provider_name,
+                model=model_name,
+            )
         provider = await self.build_provider(provider_name)
         provider_req = req.model_copy(update={"model": model_name})
 

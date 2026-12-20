@@ -6,6 +6,7 @@ import asyncio
 import json
 import time
 from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass, field
 
 from app.llm.base import LLMProvider
 from app.llm.types import (
@@ -15,7 +16,20 @@ from app.llm.types import (
     ModelInfo,
     StreamChunk,
     TokenUsage,
+    ToolCall,
+    ToolCallDelta,
 )
+
+
+@dataclass
+class FakeTurn:
+    """Scripted response turn supporting both text and tool calls."""
+
+    text: str = ""
+    tool_calls: list[ToolCall] = field(default_factory=list)
+
+
+FakeResponseItem = str | FakeTurn
 
 
 class FakeProvider(LLMProvider):
@@ -25,7 +39,7 @@ class FakeProvider(LLMProvider):
         self,
         *,
         name: str = "fake",
-        responses: Sequence[str] | None = None,
+        responses: Sequence[FakeResponseItem] | None = None,
         failures: Sequence[LLMError] | None = None,
         latency_s: float = 0.0,
         chunk_delay_s: float = 0.0,
@@ -47,22 +61,25 @@ class FakeProvider(LLMProvider):
         self.stream_aborted: bool = False
         self._call_idx = 0
 
-    def _next_reply(self, req: LLMRequest) -> str:
+    def _next_reply(self, req: LLMRequest) -> FakeTurn:
         if self._failures:
             err = self._failures.pop(0)
             raise err
         if self._responses:
             idx = min(self._call_idx, len(self._responses) - 1)
             self._call_idx += 1
-            return self._responses[idx]
+            item = self._responses[idx]
+            if isinstance(item, FakeTurn):
+                return item
+            return FakeTurn(text=item)
 
         last_user = next(
             (m.text_content() for m in reversed(req.messages) if m.role == "user"),
             "",
         )
         if req.response_schema is not None:
-            return json.dumps({"echo": last_user, "ok": True})
-        return f"[fake:{req.model}] {last_user}".strip()
+            return FakeTurn(text=json.dumps({"echo": last_user, "ok": True}))
+        return FakeTurn(text=f"[fake:{req.model}] {last_user}".strip())
 
     async def complete(self, req: LLMRequest) -> LLMResponse:
         """Return a deterministic completion or raise an injected failure."""
@@ -70,12 +87,12 @@ class FakeProvider(LLMProvider):
         started = time.perf_counter()
         if self._latency_s > 0:
             await asyncio.sleep(self._latency_s)
-        text = self._next_reply(req)
+        turn = self._next_reply(req)
         latency_ms = int((time.perf_counter() - started) * 1000)
         input_tokens = sum(max(1, len(m.text_content().split())) for m in req.messages)
-        output_tokens = max(1, len(text.split()))
+        output_tokens = max(1, len(turn.text.split()) + len(turn.tool_calls) * 10)
         return LLMResponse(
-            text=text,
+            text=turn.text,
             model=req.model or "fake-coding",
             provider=self.name,
             usage=TokenUsage(
@@ -83,39 +100,73 @@ class FakeProvider(LLMProvider):
                 output_tokens=output_tokens,
                 total=input_tokens + output_tokens,
             ),
-            finish_reason="stop",
+            tool_calls=list(turn.tool_calls),
+            finish_reason="tool_calls" if turn.tool_calls else "stop",
             latency_ms=latency_ms,
             raw_id=f"fake-{len(self.calls)}",
         )
 
     async def stream(self, req: LLMRequest) -> AsyncIterator[StreamChunk]:
-        """Yield deterministic chunks, supporting cancellation detection."""
+        """Yield deterministic chunks, supporting tool calls and cancellation detection."""
         self.calls.append(req)
         self.stream_aborted = False
         if self._latency_s > 0:
             await asyncio.sleep(self._latency_s)
-        text = self._next_reply(req)
+        turn = self._next_reply(req)
         input_tokens = sum(max(1, len(m.text_content().split())) for m in req.messages)
-        output_tokens = max(1, len(text.split()))
+        output_tokens = max(1, len(turn.text.split()) + len(turn.tool_calls) * 10)
+        usage = (
+            TokenUsage(
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                total=input_tokens + output_tokens,
+            )
+            if self._emit_usage_on_stream
+            else None
+        )
+        finish_reason = "tool_calls" if turn.tool_calls else "stop"
 
         try:
-            for idx in range(0, len(text), self._chunk_size):
-                if self._chunk_delay_s > 0:
-                    await asyncio.sleep(self._chunk_delay_s)
-                piece = text[idx : idx + self._chunk_size]
-                is_last = idx + self._chunk_size >= len(text)
-                usage = (
-                    TokenUsage(
-                        input_tokens=input_tokens,
-                        output_tokens=output_tokens,
-                        total=input_tokens + output_tokens,
+            text = turn.text
+            if text:
+                for idx in range(0, len(text), self._chunk_size):
+                    if self._chunk_delay_s > 0:
+                        await asyncio.sleep(self._chunk_delay_s)
+                    piece = text[idx : idx + self._chunk_size]
+                    is_last = (idx + self._chunk_size >= len(text)) and not turn.tool_calls
+                    yield StreamChunk(
+                        delta=piece,
+                        finish_reason=finish_reason if is_last else None,
+                        usage=usage if is_last else None,
                     )
-                    if (is_last and self._emit_usage_on_stream)
-                    else None
-                )
+
+            if turn.tool_calls:
+                for i, tc in enumerate(turn.tool_calls):
+                    if self._chunk_delay_s > 0:
+                        await asyncio.sleep(self._chunk_delay_s)
+                    yield StreamChunk(
+                        delta="",
+                        tool_call_deltas=[
+                            ToolCallDelta(
+                                index=i,
+                                id=tc.id,
+                                name=tc.name,
+                                arguments_delta=tc.raw_arguments
+                                if tc.raw_arguments is not None
+                                else json.dumps(tc.arguments),
+                            )
+                        ],
+                    )
                 yield StreamChunk(
-                    delta=piece,
-                    finish_reason="stop" if is_last else None,
+                    delta="",
+                    tool_calls=list(turn.tool_calls),
+                    finish_reason=finish_reason,
+                    usage=usage,
+                )
+            elif not text:
+                yield StreamChunk(
+                    delta="",
+                    finish_reason=finish_reason,
                     usage=usage,
                 )
         except (asyncio.CancelledError, GeneratorExit):

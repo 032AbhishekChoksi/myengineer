@@ -73,6 +73,7 @@ models:
     input_cost_per_1m: 0.0
     output_cost_per_1m: 0.0
     supports_json_schema: true
+    supports_tools: true
 
   - id: fake/fake-reasoning
     provider: fake
@@ -82,6 +83,7 @@ models:
     input_cost_per_1m: 0.0
     output_cost_per_1m: 0.0
     supports_json_schema: true
+    supports_tools: true
 
   - id: fake/fake-fast
     provider: fake
@@ -91,6 +93,7 @@ models:
     input_cost_per_1m: 0.0
     output_cost_per_1m: 0.0
     supports_json_schema: true
+    supports_tools: true
 
   - id: openai/gpt-4.1
     provider: openai
@@ -100,6 +103,7 @@ models:
     input_cost_per_1m: 2.0
     output_cost_per_1m: 8.0
     supports_json_schema: true
+    supports_tools: true
 
   - id: openai/gpt-4.1-mini
     provider: openai
@@ -109,6 +113,7 @@ models:
     input_cost_per_1m: 0.4
     output_cost_per_1m: 1.6
     supports_json_schema: true
+    supports_tools: true
 
   - id: anthropic/claude-sonnet-4-20250514
     provider: anthropic
@@ -118,6 +123,7 @@ models:
     input_cost_per_1m: 3.0
     output_cost_per_1m: 15.0
     supports_json_schema: true
+    supports_tools: true
 
   - id: anthropic/claude-3-5-haiku-latest
     provider: anthropic
@@ -127,6 +133,7 @@ models:
     input_cost_per_1m: 0.8
     output_cost_per_1m: 4.0
     supports_json_schema: true
+    supports_tools: true
 
   - id: gemini/gemini-2.5-pro
     provider: gemini
@@ -136,6 +143,7 @@ models:
     input_cost_per_1m: 1.25
     output_cost_per_1m: 10.0
     supports_json_schema: true
+    supports_tools: true
 
   - id: gemini/gemini-2.5-flash
     provider: gemini
@@ -145,6 +153,7 @@ models:
     input_cost_per_1m: 0.15
     output_cost_per_1m: 0.6
     supports_json_schema: true
+    supports_tools: true
 
   - id: ollama/qwen2.5-coder:14b
     provider: ollama
@@ -154,6 +163,7 @@ models:
     input_cost_per_1m: 0.0
     output_cost_per_1m: 0.0
     supports_json_schema: true
+    supports_tools: true
 
   - id: groq/llama-3.3-70b-versatile
     provider: groq
@@ -163,6 +173,7 @@ models:
     input_cost_per_1m: 0.59
     output_cost_per_1m: 0.79
     supports_json_schema: true
+    supports_tools: true
 
   - id: mistral/mistral-large-latest
     provider: mistral
@@ -172,6 +183,7 @@ models:
     input_cost_per_1m: 2.0
     output_cost_per_1m: 6.0
     supports_json_schema: true
+    supports_tools: true
 
   - id: openrouter/anthropic/claude-sonnet-4
     provider: openrouter
@@ -181,3 +193,4 @@ models:
     input_cost_per_1m: 3.0
     output_cost_per_1m: 15.0
     supports_json_schema: true
+    supports_tools: true

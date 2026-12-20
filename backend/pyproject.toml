@@ -7,10 +7,13 @@ dependencies = [
     "aiosqlite>=0.20.0",
     "alembic>=1.14.0",
     "anthropic>=0.40.0",
+    "anyio>=4.0.0",
     "cryptography>=44.0.0",
+    "docker>=7.0.0",
     "fastapi>=0.115.0",
     "google-genai>=1.0.0",
     "httpx>=0.28.0",
+    "jinja2>=3.1.4",
     "openai>=1.58.0",
     "pydantic>=2.10.0",
     "pydantic-settings>=2.6.0",
@@ -19,6 +22,7 @@ dependencies = [
     "sqlmodel>=0.0.22",
     "structlog>=24.4.0",
     "tiktoken>=0.8.0",
+    "unidiff>=0.7.5",
     "uvicorn[standard]>=0.32.0",
 ]
 
@@ -45,6 +49,9 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 addopts = "--cov=app --cov-report=term-missing"
+markers = [
+    "docker: tests requiring a running Docker daemon and myengineer-sandbox image",
+]
 
 [tool.coverage.run]
 concurrency = ["greenlet", "thread"]
@@ -82,5 +89,7 @@ exclude = ["app/db/migrations/"]
 [[tool.mypy.overrides]]
 module = [
     "tiktoken.*",
+    "docker.*",
+    "unidiff.*",
 ]
 ignore_missing_imports = true
