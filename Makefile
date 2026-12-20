@@ -1,7 +1,13 @@
-.PHONY: install migrate dev dev-backend dev-frontend test lint typecheck format clean sandbox-image
+.PHONY: install migrate dev dev-backend dev-frontend test lint typecheck format clean sandbox-image browser-image eval-router
 
 sandbox-image:
 	docker build -t myengineer-sandbox:latest ./sandbox-image
+
+browser-image:
+	docker build -t myengineer-browser:latest ./browser-worker
+
+eval-router:
+	cd backend && RUN_ROUTER_EVAL=1 uv run pytest tests/evals/test_router_eval.py -v -s
 
 install:
 	cd backend && uv sync --all-extras

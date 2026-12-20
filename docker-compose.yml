@@ -21,5 +21,24 @@ services:
     depends_on:
       - backend
 
+  browser-worker:
+    build:
+      context: ./browser-worker
+    ports:
+      - "8001:8001"
+    environment:
+      BROWSER_WORKER_TOKEN: ${BROWSER_WORKER_TOKEN:-dev-browser-token}
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,size=256m
+      - /home/browser:rw,nosuid,size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 1g
+    cpus: "1.0"
+
 volumes:
   myengineer_data:
