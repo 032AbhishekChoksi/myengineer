@@ -30,3 +30,43 @@ flowchart LR
 4. **Adapter Execution & SSE Streaming**: The selected `LLMProvider.stream()` yields `StreamChunk` deltas. The router emits `event: delta` SSE frames to the client.
 5. **Cancellation & Disconnect Handling**: If the client clicks **Stop** (`AbortController.abort()`), `request.is_disconnected()` or `asyncio.CancelledError` triggers upstream `aclose()`, cancels the provider stream, records an `LLMUsage` row with `status="cancelled"`, and persists any partial assistant text with `is_partial=True`.
 6. **Completion & Usage**: On normal completion, `LLMGateway` computes cost (estimating tokens with `tiktoken` if the provider omitted usage), records `LLMUsage`, emits `event: usage`, persists the assistant `Message`, and emits `event: done`.
+
+## Phase 2 & 3: Agent Loop, Sandbox, Tools, and Event Streaming
+
+```mermaid
+flowchart TB
+    UI["Workspace UI (React + xterm + Monaco)"] <-->|WS /api/ws/tasks/{id}| WS["WebSocket Router (app/api/ws.py)"]
+    UI -->|REST /api/projects/{id}/tasks| TM["TaskManager (app/core/task_manager.py)"]
+    TM --> LOOP["Agent Loop (app/core/agent_loop.py)"]
+    LOOP --> CTX["Context Assembly (app/core/context.py)"]
+    LOOP --> BDG["Budget & Stagnation (app/core/budget.py)"]
+    LOOP --> GW["LLMGateway (Tool Calling)"]
+    LOOP --> POL["CommandPolicy (policies.yaml)"]
+    LOOP --> REG["ToolRegistry (app/tools/)"]
+    REG --> SB["Sandbox Protocol (DockerSandbox / FakeSandbox)"]
+    LOOP --> SNAP["Git Snapshots (app/core/snapshots.py)"]
+    LOOP --> BUS["EventBus (50ms delta coalescing)"]
+    BUS --> DB["SQLite / Postgres (tasks, events, file_changes, approvals)"]
+    BUS --> WS
+```
+
+### Event Replay-then-Live Flow
+
+```mermaid
+sequenceDiagram
+    participant C as Client (TaskSocket)
+    participant W as WS /api/ws/tasks/{id}
+    participant B as EventBus
+    participant D as DB (events)
+
+    C->>W: Connect ?after_seq=N
+    W->>B: subscribe(task_id) [buffer live events]
+    W->>D: SELECT events WHERE seq > N
+    D-->>W: Persisted batch
+    W-->>C: Send persisted frames (track last_sent_seq)
+    loop Live Stream
+        B-->>W: Queued EventEnvelope
+        W->>W: Dedupe (skip if seq <= last_sent_seq)
+        W-->>C: Send JSON frame {v:1, seq, type, ts, payload}
+    end
+```
