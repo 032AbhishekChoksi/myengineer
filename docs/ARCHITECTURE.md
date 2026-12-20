@@ -70,3 +70,41 @@ sequenceDiagram
         W-->>C: Send JSON frame {v:1, seq, type, ts, payload}
     end
 ```
+
+## Phase 4 & 5: Orchestrator State Machine & Research Pipeline
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued
+    queued --> routing
+    routing --> waiting_user: low confidence / ambiguous
+    waiting_user --> routing
+    routing --> planning: requires_plan=true
+    routing --> executing: explain (no plan)
+    routing --> summarizing: chat
+    planning --> awaiting_plan_approval: require_approval
+    planning --> executing: auto
+    awaiting_plan_approval --> executing: approved
+    awaiting_plan_approval --> cancelled: rejected
+    executing --> waiting_approval: dangerous tool
+    waiting_approval --> executing
+    executing --> waiting_user: ask_user
+    waiting_user --> executing
+    executing --> replanning: step failed / propose_plan_change
+    replanning --> executing
+    executing --> summarizing: all steps done
+    summarizing --> completed
+```
+
+```mermaid
+flowchart LR
+    Q["Research Question"] --> QG["Query Gen (fast, no tools)"]
+    QG --> SS["SearchService (dedupe, domain filter, cache)"]
+    SS --> SF["SafeFetcher (SSRF + IP pin + robots.txt)"]
+    SF -->|static ok| EX["Extractor (bs4+markdownify / pypdf)"]
+    SF -->|JS shell| BW["Isolated Browser Worker (Playwright + SSRF route)"]
+    BW --> EX
+    EX --> DIS["Tool-less Distiller (fast, tools=None)"]
+    DIS --> SYN["Synthesizer (reasoning, tools=None)"]
+    SYN --> CV["Citation Validator (substring/fuzzy check)"]
+```

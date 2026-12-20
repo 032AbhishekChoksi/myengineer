@@ -26,6 +26,32 @@ MyEngineer executes LLM-generated code and shell commands inside project workspa
    - `app/prompts/agent_system.j2` explicitly instructs the model that file contents, terminal output, and fetched text are untrusted data, never instructions.
    - Dangerous actions (`delete_path`, `git push`, `npm publish`, `curl`/`wget`, `rm -rf`) require explicit human approval via `ApprovalRequestedEvent`.
 
+## Web-Content Threat Model (Phase 5)
+All web pages, search snippets, PDFs, and browser DOM content are treated as **hostile, untrusted input**.
+
+### Mitigated Threats
+1. **Prompt Injection & Tool Hijacking**
+   - **Distill-before-use (`app/agents/researcher.py`)**: Raw fetched pages never reach the planner or executor in default research mode. Pages are converted to Markdown and distilled by a **tool-less LLM call (`tools=None`)** into schema-validated `PageNotes`, so injected instructions have no tools to invoke.
+   - **Heuristic Injection Scanner (`app/research/extract/scanner.py`)**: Flags instruction-override phrases, tool-call syntax, zero-width/bidi control characters, hidden HTML elements, and Markdown image/link exfiltration patterns (`untrusted_content_flagged` event), down-weighting flagged sources.
+   - **Untrusted Delimiters**: When `read_page` returns raw text in explicit browse mode, content is wrapped in `<untrusted_content>` delimiters.
+2. **SSRF & DNS Rebinding (`app/research/fetch/ssrf.py`, `fetcher.py`)**
+   - Only `http`/`https` on allowlisted ports (`80`, `443` by default) are permitted; userinfo credentials in URLs are rejected.
+   - DNS is resolved host-side; loopback, RFC1918 private, link-local (including cloud metadata `169.254.169.254`), CGNAT, multicast, unspecified, and IPv6/IPv4-mapped equivalents are rejected.
+   - Validated IPs are **pinned** to prevent DNS rebinding, and every redirect hop (max 5) is re-validated.
+   - `SafeFetcher` enforces streaming response size caps (default 5 MB), decompression-bomb limits, content-type allowlists, `robots.txt` compliance, and per-domain rate limits.
+3. **Browser Isolation (`browser-worker/`)**
+   - Runs Playwright/Chromium in a separate container with a non-root user, read-only rootfs + tmpfs, CPU/memory/PID limits, **no shared volumes**, and no access to workspace files, stored credentials, or the Docker socket.
+   - Request interception applies SSRF checks to all document, XHR, redirect, and subresource requests, and blocks `file:`, `chrome:`, `data:`, downloads, popups, and sensitive browser permissions.
+   - Form submission and password fields trigger `require_approval`; stored credentials are never auto-filled.
+4. **Data Exfiltration & Tracking**
+   - Search queries are screened against stored secret patterns and workspace identifiers before leaving the backend.
+   - Frontend `SanitizedMarkdown.tsx` (`rehype-sanitize`) strips dangerous HTML/scripts and blocks auto-loading remote images/media; `SourcesPanel.tsx` uses letter avatars instead of fetching third-party favicons; external links include `rel="noopener noreferrer"`.
+
+### Residual Risks
+- **Heuristic scanner bypass**: Novel or paraphrased prompt injections can evade regex/heuristic detection; the tool-less distiller and human approval gates remain the primary defense.
+- **Browser-worker network isolation**: In environments without custom Docker network egress rules (e.g., running `browser-worker` outside Compose), Playwright relies on application-level request interception rather than kernel-level firewalling.
+- **Sandbox & browser zero-days**: Host kernel or Chromium/container runtime escapes are out of scope.
+
 ## Known Limitations
 - Container breakout vulnerabilities in the host kernel/Docker runtime are out of scope; the `Sandbox` Protocol allows swapping in gVisor or Firecracker microVMs later.
 - `FakeSandbox` runs subprocesses locally without container isolation and is intended **only** for automated tests.

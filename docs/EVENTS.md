@@ -37,6 +37,76 @@ All task events are persisted in the `events` table with a monotonically increas
 | `error` | `code`, `message`, `step` | Non-fatal or fatal error notice |
 | `task_finished` | `status`, `summary`, `error`, `step_count`, `input_tokens`, `output_tokens`, `cost_usd` | Terminal event for the task |
 
+### Phase 4 Events (Router, Planner, Steps, Follow-Ups)
+
+| Type | Key `payload` Fields | Notes |
+| --- | --- | --- |
+| `agent_started` | `agent`, `role`, `prompt_version` | Emitted when `RouterAgent`, `PlannerAgent`, `SummarizerAgent`, or `Researcher` starts |
+| `agent_finished` | `agent`, `prompt_version`, `input_tokens`, `output_tokens`, `cost_usd`, `success`, `error` | Emitted when an agent completes or fails |
+| `route_decided` | `intent`, `confidence`, `requires_plan`, `needs_research`, `needs_clarification`, `tool_allowlist`, `rationale` | Intent classification result |
+| `plan_created` | `version`, `goal`, `steps`, `created_by` | Initial validated plan |
+| `plan_revised` | `version`, `trigger`, `steps`, `created_by` | Replanned or user-edited plan version |
+| `plan_approval_requested` | `version` | Pauses task in `awaiting_plan_approval` |
+| `step_started` | `plan_step_id`, `title`, `kind` | Begins executing a plan step |
+| `step_finished` | `plan_step_id`, `status`, `summary`, `error`, `duration_ms` | Marks step `done`, `failed`, or `skipped` |
+| `clarification_requested` | `clarification_id`, `question`, `options` | Pauses task in `waiting_user` |
+| `clarification_answered` | `clarification_id`, `answer` | Resumes task with user's answer |
+| `user_note_queued` | `note_id`, `content` | Mid-task user message queued |
+| `user_note_delivered` | `note_id`, `content` | Delivered to executor at next step boundary |
+| `project_brief_updated` | `project_id`, `brief_text` | Rolling `ProjectBrief` updated after task completion |
+
+### Phase 5 Events (Web Research & Browser Worker)
+
+| Type | Key `payload` Fields | Notes |
+| --- | --- | --- |
+| `search_started` | `query`, `provider` | Outbound search query initiated |
+| `search_results` | `query`, `provider`, `result_count`, `from_cache`, `results` | Canonicalized & deduplicated search hits |
+| `page_fetch_started` | `url`, `method` (`static`\|`browser`) | Fetch initiated through `SafeFetcher` or `BrowserService` |
+| `page_fetch_finished` | `url`, `status`, `from_cache`, `method`, `error` | Fetch outcome |
+| `extraction_finished` | `source_id`, `url`, `title`, `word_count`, `quality_score`, `chunk_count` | HTML/PDF extracted & chunked |
+| `untrusted_content_flagged` | `source_id`, `url`, `flags` | Heuristic prompt-injection or exfiltration pattern detected |
+| `research_started` | `question`, `depth` | Researcher sub-flow started |
+| `research_notes` | `note_id`, `question`, `confidence`, `unsupported_claims_removed`, `notes` | Synthesized & citation-validated notes |
+| `sources_updated` | `count` | Signals UI to refresh the task's `SourcesPanel` |
+| `browser_session_started` | `session_id` | Ephemeral Playwright context opened |
+| `browser_frame` | `session_id`, `url`, `image_b64` | **Ephemeral (`seq: 0`)**: throttled (~2 fps) JPEG frame, not persisted in `events` table; latest frame cached in memory for replay |
+| `browser_action` | `session_id`, `action`, `detail` | Click/type/scroll/open log entry |
+| `browser_session_closed` | `session_id`, `reason` | Browser context closed or killed |
+
+### Example Phase 4/5 Frames
+
+```json
+{
+  "v": 1,
+  "seq": 4,
+  "type": "route_decided",
+  "ts": "2026-12-20T10:00:01.000000Z",
+  "payload": {
+    "intent": "add_feature",
+    "confidence": 0.94,
+    "requires_plan": true,
+    "needs_research": false,
+    "needs_clarification": false,
+    "tool_allowlist": ["list_dir", "read_file", "write_file", "edit_file", "grep", "run_command", "complete_step", "propose_plan_change", "ask_user"],
+    "rationale": "Existing workspace with request to add authentication"
+  }
+}
+```
+
+```json
+{
+  "v": 1,
+  "seq": 0,
+  "type": "browser_frame",
+  "ts": "2026-12-20T10:05:12.500000Z",
+  "payload": {
+    "session_id": "sess_123",
+    "url": "https://docs.example.org/guide",
+    "image_b64": "/9j/4AAQSkZJRgABAQAAAQ..."
+  }
+}
+```
+
 ## Heartbeat & Project Channel
 
 - Heartbeat frame (every 20s): `{"v": 1, "type": "ping"}`
