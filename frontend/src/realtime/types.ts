@@ -153,6 +153,12 @@ export interface TaskViewState {
   processes: LiveProcessItem[];
   finalGate: FinalGateInfo | null;
   failureReport: Record<string, unknown> | null;
+  contextStats: {
+    totalTokens: number;
+    availableBudget: number;
+    droppedBlocks: string[];
+    maskedToolResults: number;
+  } | null;
 }
 
 export type TaskAction =

@@ -59,6 +59,11 @@ class ToolContext:
     process_manager: Any = None
     on_submit_diagnosis: Callable[[dict[str, Any]], Awaitable[str | None]] | None = None
     failed_patch_hashes: set[str] = field(default_factory=set)
+    # Phase 7 context engine callbacks & stores
+    index_store: Any = None
+    recall_store: dict[str, str] = field(default_factory=dict)
+    on_pin_context: Callable[[str, int | None, int | None], Awaitable[None]] | None = None
+    on_remember: Callable[[str, str], Awaitable[str | None]] | None = None
 
 
 class Tool(ABC):

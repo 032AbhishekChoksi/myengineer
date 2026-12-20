@@ -9,6 +9,7 @@ import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.context import router as context_router
 from app.api.files import router as files_router
 from app.api.health import router as health_router
 from app.api.llm import router as llm_router
@@ -111,6 +112,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(plans_router)
     app.include_router(research_router)
     app.include_router(verify_router)
+    app.include_router(context_router)
     app.include_router(files_router)
     app.include_router(ws_router)
 

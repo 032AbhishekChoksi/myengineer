@@ -23,10 +23,12 @@ from app.llm.registry import ModelRegistry
 from app.llm.retry import RetryPolicy, execute_with_retry
 from app.llm.types import (
     ChatMessage,
+    EmbeddingResponse,
     LLMAuthError,
     LLMCapabilityError,
     LLMError,
     LLMRequest,
+    LLMRequestMetadata,
     LLMResponse,
     LLMStructuredOutputError,
     LLMTimeoutError,
@@ -490,4 +492,59 @@ class LLMGateway:
             total=in_tok + out_tok,
             cost_usd=cost,
             estimated=True,
+        )
+
+    async def embed(
+        self,
+        texts: list[str],
+        *,
+        model: str = "fake/fake-embed",
+        metadata: LLMRequestMetadata | None = None,
+        batch_size: int = 32,
+    ) -> EmbeddingResponse:
+        """Generate embeddings with batching, dimension validation, and usage tracking."""
+        if not texts:
+            return EmbeddingResponse(
+                embeddings=[],
+                model=model,
+                provider=model.split("/", 1)[0] if "/" in model else "fake",
+                dimensions=0,
+                usage=TokenUsage(),
+            )
+        provider_name, bare_model = model.split("/", 1) if "/" in model else ("fake", model)
+        provider = await self.build_provider(provider_name)
+        t0 = time.perf_counter()
+        all_vecs: list[list[float]] = []
+        for i in range(0, len(texts), batch_size):
+            batch = texts[i : i + batch_size]
+
+            async def _embed_batch(b: list[str] = batch) -> list[list[float]]:
+                return await provider.embed(b, model=bare_model)
+
+            vecs, _ = await execute_with_retry(
+                _embed_batch,
+                policy=self._retry_policy,
+                sleep_fn=self._sleep_fn,
+            )
+            all_vecs.extend(vecs)
+
+        dims = len(all_vecs[0]) if all_vecs else 0
+        if any(len(v) != dims for v in all_vecs):
+            raise LLMCapabilityError(
+                "Inconsistent embedding dimensions returned by provider",
+                provider=provider_name,
+                model=model,
+            )
+        in_tok = sum(estimate_tokens(t, model) for t in texts)
+        usage = TokenUsage(
+            input_tokens=in_tok, output_tokens=0, total=in_tok, cost_usd=0.0, estimated=True
+        )
+        latency_ms = int((time.perf_counter() - t0) * 1000)
+        return EmbeddingResponse(
+            embeddings=all_vecs,
+            model=model,
+            provider=provider_name,
+            dimensions=dims,
+            usage=usage,
+            latency_ms=latency_ms,
         )

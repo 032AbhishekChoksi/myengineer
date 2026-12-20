@@ -292,6 +292,76 @@ export const apiClient = {
       method: "POST",
     });
   },
+  getIndexStatus(projectId: string): Promise<import("./types").IndexStatusItem> {
+    return request(`/api/projects/${projectId}/index/status`);
+  },
+  rebuildIndex(
+    projectId: string,
+    scope: "all" | "embeddings" = "all",
+  ): Promise<import("./types").IndexStatusItem> {
+    return request(`/api/projects/${projectId}/index/rebuild`, {
+      method: "POST",
+      body: JSON.stringify({ scope }),
+    });
+  },
+  searchProjectCode(
+    projectId: string,
+    q: string,
+    mode: "auto" | "lexical" | "semantic" | "symbol" = "auto",
+  ): Promise<import("./types").CodeSearchHit[]> {
+    return request(
+      `/api/projects/${projectId}/search?q=${encodeURIComponent(q)}&mode=${mode}`,
+    );
+  },
+  getProjectRepomap(
+    projectId: string,
+    focus?: string,
+    budget = 1500,
+  ): Promise<{ repomap: string; budget_tokens: number }> {
+    const f = focus ? `&focus=${encodeURIComponent(focus)}` : "";
+    return request(`/api/projects/${projectId}/repomap?budget=${budget}${f}`);
+  },
+  listPins(projectId: string): Promise<import("./types").PinItem[]> {
+    return request(`/api/projects/${projectId}/pins`);
+  },
+  createPin(
+    projectId: string,
+    path: string,
+    startLine?: number,
+    endLine?: number,
+  ): Promise<import("./types").PinItem> {
+    return request(`/api/projects/${projectId}/pins`, {
+      method: "POST",
+      body: JSON.stringify({ path, start_line: startLine ?? null, end_line: endLine ?? null }),
+    });
+  },
+  deletePin(projectId: string, pinId: string): Promise<{ status: string }> {
+    return request(`/api/projects/${projectId}/pins?pin_id=${encodeURIComponent(pinId)}`, {
+      method: "DELETE",
+    });
+  },
+  listMemory(projectId: string): Promise<import("./types").MemoryEntryItem[]> {
+    return request(`/api/projects/${projectId}/memory`);
+  },
+  addMemory(
+    projectId: string,
+    kind: string,
+    text: string,
+  ): Promise<import("./types").MemoryEntryItem> {
+    return request(`/api/projects/${projectId}/memory`, {
+      method: "PATCH",
+      body: JSON.stringify({ kind, text }),
+    });
+  },
+  acceptMemory(projectId: string, entryId: string): Promise<{ id: string; status: string }> {
+    return request(`/api/projects/${projectId}/memory/${entryId}/accept`, { method: "POST" });
+  },
+  rejectMemory(projectId: string, entryId: string): Promise<{ id: string; status: string }> {
+    return request(`/api/projects/${projectId}/memory/${entryId}/reject`, { method: "POST" });
+  },
+  getTaskContextSnapshots(taskId: string): Promise<import("./types").ContextSnapshotItem[]> {
+    return request(`/api/tasks/${taskId}/context`);
+  },
   async streamChat(
     projectId: string,
     payload: { content: string; model?: string | null; role?: string | null },

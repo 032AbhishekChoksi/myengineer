@@ -135,6 +135,7 @@ class LLMRequestMetadata(BaseModel):
 
     project_id: uuid.UUID | None = None
     purpose: str = "chat"
+    kind: Literal["completion", "embedding"] = "completion"
 
 
 class LLMRequest(BaseModel):
@@ -157,9 +158,21 @@ class TokenUsage(BaseModel):
 
     input_tokens: int = 0
     output_tokens: int = 0
+    cached_input_tokens: int = 0
     total: int = 0
     cost_usd: float | None = None
     estimated: bool = False
+
+
+class EmbeddingResponse(BaseModel):
+    """Normalized embedding response."""
+
+    embeddings: list[list[float]]
+    model: str
+    provider: str
+    dimensions: int
+    usage: TokenUsage
+    latency_ms: int = 0
 
 
 class LLMResponse(BaseModel):

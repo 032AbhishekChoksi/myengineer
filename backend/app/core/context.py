@@ -124,45 +124,36 @@ def assemble_context(
     2. Drop oldest conversation history messages.
     3. Drop oldest intermediate task messages (before `keep_recent_messages`).
     """
-    budget = max(1024, context_window - reserve_output_tokens)
+    from app.context.assembler import ContextBlock, assemble_context_v2
 
-    sys_msg = ChatMessage(
-        role="system",
-        content=f"{system_prompt}\n\n## Workspace Tree\n```\n{workspace_tree}\n```",
+    working_task = [_truncate_message_tool_results(m, max_tool_result_chars) for m in task_messages]
+    blocks = [
+        ContextBlock(
+            name="system",
+            priority=100,
+            min_tokens=64,
+            max_tokens=max(1024, context_window // 2),
+            stable=True,
+            content=f"{system_prompt}\n\n## Workspace Tree\n```\n{workspace_tree}\n```",
+            role="system",
+        ),
+        ContextBlock(
+            name="goal",
+            priority=95,
+            min_tokens=16,
+            max_tokens=2048,
+            stable=False,
+            content=f"Goal: {goal}",
+            role="user",
+        ),
+    ]
+    assembled, _report = assemble_context_v2(
+        blocks=blocks,
+        history_messages=history_messages,
+        task_messages=working_task,
+        context_window=context_window,
+        reserve_output_tokens=reserve_output_tokens,
+        model=model,
+        keep_recent_turns=keep_recent_messages,
     )
-    goal_msg = ChatMessage(role="user", content=f"Goal: {goal}")
-
-    history = list(history_messages)
-    working_task: list[ChatMessage | ToolResultMessage] = list(task_messages)
-
-    def _total_tokens() -> int:
-        return (
-            _message_tokens(sys_msg, model)
-            + _message_tokens(goal_msg, model)
-            + sum(_message_tokens(m, model) for m in history)
-            + sum(_message_tokens(m, model) for m in working_task)
-        )
-
-    if _total_tokens() <= budget:
-        return [sys_msg, *history, goal_msg, *working_task]
-
-    # Step 1: Truncate oversized tool results
-    working_task = [_truncate_message_tool_results(m, max_tool_result_chars) for m in working_task]
-
-    # Step 2: Drop oldest history messages
-    while history and _total_tokens() > budget:
-        history.pop(0)
-
-    # Step 3: Drop oldest intermediate task messages while keeping the most recent N
-    if len(working_task) > keep_recent_messages:
-        head_drop_limit = len(working_task) - keep_recent_messages
-        dropped = 0
-        while dropped < head_drop_limit and _total_tokens() > budget:
-            working_task.pop(0)
-            dropped += 1
-
-    # Step 4: If still over budget, aggressively truncate tool results in remaining messages
-    if _total_tokens() > budget:
-        working_task = [_truncate_message_tool_results(m, 1200) for m in working_task]
-
-    return [sys_msg, *history, goal_msg, *working_task]
+    return assembled

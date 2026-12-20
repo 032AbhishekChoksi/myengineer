@@ -180,3 +180,23 @@ class FakeProvider(LLMProvider):
     async def health_check(self) -> bool:
         """Return configured health status."""
         return self._healthy
+
+    async def embed(self, texts: list[str], *, model: str = "fake-embed") -> list[list[float]]:
+        """Deterministic hashing-based 64-dim embeddings preserving token overlap."""
+        import hashlib
+        import math
+        import re
+
+        dim = 64
+        vectors: list[list[float]] = []
+        for text in texts:
+            vec = [0.0] * dim
+            tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text.lower())
+            for tok in tokens:
+                digest = hashlib.sha256(tok.encode("utf-8")).digest()
+                idx = int.from_bytes(digest[:2], "little") % dim
+                sign = 1.0 if (digest[2] & 1) == 0 else -1.0
+                vec[idx] += sign
+            norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+            vectors.append([v / norm for v in vec])
+        return vectors

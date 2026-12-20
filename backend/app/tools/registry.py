@@ -48,6 +48,16 @@ def create_default_registry() -> ToolRegistry:
         RunCommandTool,
         WriteFileTool,
     )
+    from app.tools.context_tools import (
+        FindReferencesTool,
+        FindSymbolTool,
+        OutlineTool,
+        PinContextTool,
+        RecallResultTool,
+        RememberTool,
+        RepoMapTool,
+        SearchCodeTool,
+    )
     from app.tools.plan_tools import AskUserTool, CompleteStepTool, ProposePlanChangeTool
     from app.tools.verify_tools import (
         ApplyPatchTool,
@@ -101,6 +111,14 @@ def create_default_registry() -> ToolRegistry:
         StopProcessTool(),
         ListProcessesTool(),
         HttpCheckTool(),
+        SearchCodeTool(),
+        FindSymbolTool(),
+        FindReferencesTool(),
+        RepoMapTool(),
+        OutlineTool(),
+        RecallResultTool(),
+        PinContextTool(),
+        RememberTool(),
     ):
         registry.register(tool)
     return registry

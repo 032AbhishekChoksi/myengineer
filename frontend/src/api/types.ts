@@ -358,3 +358,61 @@ export interface ProcessRecordItem {
   exit_code: number | null;
   started_at: string;
 }
+
+export interface IndexStatusItem {
+  state: "idle" | "indexing" | "error" | "cancelled";
+  files_total: number;
+  files_done: number;
+  last_error: string | null;
+  embedding_model: string;
+  stale_files: number;
+}
+
+export interface CodeSearchHit {
+  path: string;
+  start_line: number;
+  end_line: number;
+  text: string;
+  score: number;
+  reason: string;
+}
+
+export interface PinItem {
+  id: string;
+  path: string;
+  start_line: number | null;
+  end_line: number | null;
+  task_id: string | null;
+}
+
+export interface MemoryEntryItem {
+  id: string;
+  kind: string;
+  text: string;
+  provenance: Record<string, unknown>;
+  confidence: number;
+  status: string;
+  created_at: string;
+}
+
+export interface ContextSnapshotItem {
+  id: string;
+  step: number;
+  llm_call_id: string;
+  report: {
+    context_window: number;
+    available_budget: number;
+    total_tokens: number;
+    masked_tool_results: number;
+    deduped_files: number;
+    blocks: {
+      name: string;
+      original_tokens: number;
+      allocated_tokens: number;
+      compressed: boolean;
+      dropped: boolean;
+      reason: string;
+    }[];
+  };
+  created_at: string;
+}

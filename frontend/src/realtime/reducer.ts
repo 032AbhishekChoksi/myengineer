@@ -48,6 +48,7 @@ export function createInitialTaskViewState(
     processes: [],
     finalGate: null,
     failureReport: null,
+    contextStats: null,
   };
 }
 
@@ -689,6 +690,30 @@ function applyEvent(state: TaskViewState, env: EventEnvelope): TaskViewState {
       return {
         ...base,
         failureReport: p,
+      };
+
+    case "context_assembled":
+      return {
+        ...base,
+        contextStats: {
+          totalTokens: Number(p.total_tokens ?? 0),
+          availableBudget: Number(p.available_budget ?? 0),
+          droppedBlocks: Array.isArray(p.dropped_blocks)
+            ? p.dropped_blocks.map((x) => String(x))
+            : [],
+          maskedToolResults: state.contextStats?.maskedToolResults ?? 0,
+        },
+      };
+
+    case "context_compacted":
+      return {
+        ...base,
+        contextStats: {
+          totalTokens: state.contextStats?.totalTokens ?? 0,
+          availableBudget: state.contextStats?.availableBudget ?? 0,
+          droppedBlocks: state.contextStats?.droppedBlocks ?? [],
+          maskedToolResults: Number(p.masked_tool_results ?? 0),
+        },
       };
 
     default:

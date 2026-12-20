@@ -745,3 +745,114 @@ class ProcessRecord(SQLModel, table=True):
     )
     exit_code: int | None = Field(default=None)
     log_path: str = Field(default="", max_length=1024)
+
+
+# --- Phase 7 Models ---
+
+
+class IndexJob(SQLModel, table=True):
+    """Tracks background or manual code-indexing runs for a project."""
+
+    __tablename__ = "index_jobs"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    project_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True),
+    )
+    kind: str = Field(default="incremental", max_length=32)
+    status: str = Field(default="queued", max_length=32)
+    progress: float = Field(default=0.0)
+    error: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    started_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    ended_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+    )
+
+
+class ContextSnapshot(SQLModel, table=True):
+    """Per-step context assembly report persisted when inspector/logging is enabled."""
+
+    __tablename__ = "context_snapshots"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    task_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True),
+    )
+    step: int = Field(default=0)
+    llm_call_id: str = Field(default="", max_length=64)
+    report_json: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, default=dict),
+    )
+    blocks_ref: str = Field(default="", max_length=1024)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class ConversationSummary(SQLModel, table=True):
+    """Versioned rolling summary of older conversation turns for a task."""
+
+    __tablename__ = "conversation_summaries"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    task_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True),
+    )
+    version: int = Field(default=1)
+    text: str = Field(default="", sa_column=Column(Text, nullable=False, default=""))
+    covers_through_message_id: str | None = Field(default=None, max_length=64)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class MemoryEntry(SQLModel, table=True):
+    """Structured ProjectMemory v2 entry with provenance, confidence, and review status."""
+
+    __tablename__ = "memory_entries"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    project_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True),
+    )
+    kind: str = Field(max_length=32)
+    text: str = Field(sa_column=Column(Text, nullable=False))
+    provenance_json: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, default=dict),
+    )
+    confidence: float = Field(default=0.8)
+    status: str = Field(default="active", max_length=32)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class Pin(SQLModel, table=True):
+    """User- or agent-pinned file span kept in prompt context."""
+
+    __tablename__ = "pins"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    project_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True),
+    )
+    task_id: uuid.UUID | None = Field(
+        default=None,
+        sa_column=Column(ForeignKey("tasks.id", ondelete="CASCADE"), nullable=True, index=True),
+    )
+    path: str = Field(max_length=512)
+    start_line: int | None = Field(default=None)
+    end_line: int | None = Field(default=None)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )

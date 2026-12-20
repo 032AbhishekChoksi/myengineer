@@ -5,7 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 
-from app.llm.types import LLMRequest, LLMResponse, ModelInfo, StreamChunk
+from app.llm.types import LLMCapabilityError, LLMRequest, LLMResponse, ModelInfo, StreamChunk
 
 
 class LLMProvider(ABC):
@@ -32,3 +32,11 @@ class LLMProvider(ABC):
     async def health_check(self) -> bool:
         """Verify provider connectivity and credentials."""
         ...
+
+    async def embed(self, texts: list[str], *, model: str) -> list[list[float]]:
+        """Generate embedding vectors for a batch of texts."""
+        raise LLMCapabilityError(
+            f"Provider '{self.name}' does not support embeddings",
+            provider=self.name,
+            model=model,
+        )

@@ -476,6 +476,71 @@ class SelfReviewFinishedEvent(BaseModel):
     approved: bool = True
 
 
+# --- Phase 7 Events ---
+
+
+class IndexStartedEvent(BaseModel):
+    type: Literal["index_started"] = "index_started"
+    project_id: str
+    files_total: int = 0
+
+
+class IndexProgressEvent(BaseModel):
+    type: Literal["index_progress"] = "index_progress"
+    files_done: int
+    files_total: int
+
+
+class IndexFinishedEvent(BaseModel):
+    type: Literal["index_finished"] = "index_finished"
+    files_total: int
+    embedding_model: str = "off"
+
+
+class IndexErrorEvent(BaseModel):
+    type: Literal["index_error"] = "index_error"
+    message: str
+
+
+class ContextAssembledEvent(BaseModel):
+    type: Literal["context_assembled"] = "context_assembled"
+    step: int = 0
+    total_tokens: int = 0
+    available_budget: int = 0
+    dropped_blocks: list[str] = Field(default_factory=list)
+
+
+class ContextCompactedEvent(BaseModel):
+    type: Literal["context_compacted"] = "context_compacted"
+    masked_tool_results: int = 0
+    deduped_files: int = 0
+
+
+class SummaryUpdatedEvent(BaseModel):
+    type: Literal["summary_updated"] = "summary_updated"
+    version: int
+    covers_through_message_id: str | None = None
+
+
+class MemoryProposedEvent(BaseModel):
+    type: Literal["memory_proposed"] = "memory_proposed"
+    entry_id: str
+    kind: str
+    text: str
+
+
+class MemoryUpdatedEvent(BaseModel):
+    type: Literal["memory_updated"] = "memory_updated"
+    entry_id: str
+    status: str
+
+
+class PinChangedEvent(BaseModel):
+    type: Literal["pin_changed"] = "pin_changed"
+    path: str
+    action: Literal["pinned", "unpinned"]
+
+
 AgentEvent = Annotated[
     TaskStartedEvent
     | ThoughtDeltaEvent
@@ -535,7 +600,17 @@ AgentEvent = Annotated[
     | ProcessStoppedEvent
     | FailureReportCreatedEvent
     | FinalGateResultEvent
-    | SelfReviewFinishedEvent,
+    | SelfReviewFinishedEvent
+    | IndexStartedEvent
+    | IndexProgressEvent
+    | IndexFinishedEvent
+    | IndexErrorEvent
+    | ContextAssembledEvent
+    | ContextCompactedEvent
+    | SummaryUpdatedEvent
+    | MemoryProposedEvent
+    | MemoryUpdatedEvent
+    | PinChangedEvent,
     Field(discriminator="type"),
 ]
 

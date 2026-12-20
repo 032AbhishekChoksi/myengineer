@@ -2,10 +2,13 @@ import { useEffect, useState } from "react";
 import {
   Activity,
   BookOpen,
+  Brain,
   Code2,
   FileDiff,
   Globe,
   ListChecks,
+  Map as MapIcon,
+  Search,
   ShieldCheck,
   Terminal,
 } from "lucide-react";
@@ -19,10 +22,14 @@ import { ApprovalBanner } from "./ApprovalBanner";
 import { BrowserPanel } from "./BrowserPanel";
 import { ChangesPanel } from "./ChangesPanel";
 import { ClarificationCard } from "./ClarificationCard";
+import { CodeSearchPanel } from "./CodeSearchPanel";
+import { ContextMeterAndInspector } from "./ContextInspectorModal";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { FileTreeEditor } from "./FileTreeEditor";
+import { MemoryPanel } from "./MemoryPanel";
 import { PlanPanel } from "./PlanPanel";
 import { ProcessesPanel } from "./ProcessesPanel";
+import { RepoMapPanel } from "./RepoMapPanel";
 import { SourcesPanel } from "./SourcesPanel";
 import { TerminalPanel } from "./TerminalPanel";
 import { TopBar } from "./TopBar";
@@ -35,6 +42,9 @@ type RightTab =
   | "changes"
   | "verify"
   | "processes"
+  | "search"
+  | "repomap"
+  | "memory"
   | "sources"
   | "browser";
 
@@ -330,6 +340,48 @@ export function WorkspaceView() {
                   <button
                     type="button"
                     role="tab"
+                    aria-selected={rightTab === "search"}
+                    onClick={() => setRightTab("search")}
+                    className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium ${
+                      rightTab === "search"
+                        ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-slate-100"
+                        : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                    }`}
+                  >
+                    <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                    Search
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={rightTab === "repomap"}
+                    onClick={() => setRightTab("repomap")}
+                    className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium ${
+                      rightTab === "repomap"
+                        ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-slate-100"
+                        : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                    }`}
+                  >
+                    <MapIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                    Map
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={rightTab === "memory"}
+                    onClick={() => setRightTab("memory")}
+                    className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium ${
+                      rightTab === "memory"
+                        ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-slate-100"
+                        : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                    }`}
+                  >
+                    <Brain className="h-3.5 w-3.5" aria-hidden="true" />
+                    Memory
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
                     aria-selected={rightTab === "browser"}
                     onClick={() => setRightTab("browser")}
                     className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium ${
@@ -341,6 +393,12 @@ export function WorkspaceView() {
                     <Globe className="h-3.5 w-3.5" aria-hidden="true" />
                     Browser
                   </button>
+                  <div className="ml-auto">
+                    <ContextMeterAndInspector
+                      taskId={activeTaskId}
+                      contextStats={taskState.contextStats}
+                    />
+                  </div>
                 </div>
 
                 <div className="relative min-h-0 flex-1">
@@ -381,6 +439,9 @@ export function WorkspaceView() {
                   {rightTab === "processes" && (
                     <ProcessesPanel taskId={activeTaskId} processes={taskState.processes} />
                   )}
+                  {rightTab === "search" && <CodeSearchPanel projectId={activeProjectId} />}
+                  {rightTab === "repomap" && <RepoMapPanel projectId={activeProjectId} />}
+                  {rightTab === "memory" && <MemoryPanel projectId={activeProjectId} />}
                   {rightTab === "browser" && (
                     <BrowserPanel taskId={activeTaskId} browser={taskState.browser} />
                   )}

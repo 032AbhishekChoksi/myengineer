@@ -45,3 +45,9 @@ format:
 clean:
 	rm -rf backend/.pytest_cache backend/.mypy_cache backend/.ruff_cache backend/htmlcov backend/.coverage
 	rm -rf frontend/dist
+
+eval-debug:
+	cd backend && RUN_LIVE_DEBUG_EVAL=1 uv run pytest -q tests/evals/test_debug_eval.py
+
+eval-retrieval:
+	cd backend && uv run pytest -q tests/evals/test_retrieval_eval.py
