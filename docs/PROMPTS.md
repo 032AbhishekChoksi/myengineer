@@ -11,3 +11,5 @@ All agent prompts are Jinja2 templates under `backend/app/prompts/` and declare 
 | `research_queries.j2` | `Researcher` | `fast` | `1.0` | `prior_queries`, `question` | Overly broad queries; mitigated by instructing official-doc focus. |
 | `research_distill.j2` | `Researcher` | `fast` | `1.0` | `source_id`, `chunk_idx`, `<untrusted_content>` | Prompt injection in page text; mitigated structurally (`tools=None`) + `<untrusted_content>` fencing. |
 | `research_synth.j2` | `Researcher` | `reasoning` | `1.0` | `question`, `distilled_findings` | Fabricated citations; mitigated by pure-code `validate_citations` dropping unbacked claims. |
+| `debugger.j2` | Debug Loop | `coding` | `6.0.0` | `failure_id`, `verify_command`, `rendered_failures`, `tried_and_failed` | Repeating failed patches or tampering with tests; mitigated by `submit_diagnosis` tool gating, diff similarity rejection, and `tamper.py`. |
+| `self_review.j2` | `SelfReviewAgent` | `fast` | `6.0.0` | `goal`, `diff_text` | Nitpicking style over substance; mitigated by tool-less advisory-only output. |

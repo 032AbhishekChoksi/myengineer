@@ -55,3 +55,10 @@ All web pages, search snippets, PDFs, and browser DOM content are treated as **h
 ## Known Limitations
 - Container breakout vulnerabilities in the host kernel/Docker runtime are out of scope; the `Sandbox` Protocol allows swapping in gVisor or Firecracker microVMs later.
 - `FakeSandbox` runs subprocesses locally without container isolation and is intended **only** for automated tests.
+
+## Verification, Background Processes & Context Engine Threat Model (Phases 6–7)
+- **Test Execution & Background Processes:** Verification commands and background servers run inside the sandbox; `http_check` is restricted to loopback (`127.0.0.1`/`localhost`) and processes are bounded per task and terminated on task exit.
+- **Test-Tampering Guard:** Diffs deleting tests, adding `skip`/`xfail`/`.only`, weakening assertions, or inserting `# noqa`/`# type: ignore`/`eslint-disable` raise `IntegrityFlag`s and block completion until reviewed.
+- **Repository-Content & Memory Injection:** Code chunks and `ProjectMemory` entries are delimited as reference data (`<project_memory_data>`), never instructions; entries derived from untrusted web/repo sources are marked `trusted=false` and excluded from instruction-level prompts.
+- **Embedding Data Exposure & Secret Hygiene:** Default `embedding_mode` is `local` (when installed) or `off` (zero external embedding calls). `.env*`, private keys, and inline secret patterns (`sk-...`, `AIza...`, `ghp_...`, `AKIA...`) are excluded from indexing, embeddings, repo maps, and memory.
+- **Residual Risks:** Tree-sitter reference resolution is best-effort (name/import heuristic) and may miss dynamic dispatch; determined obfuscated secrets or novel prompt injections in repo files remain subject to sandbox & approval boundaries.

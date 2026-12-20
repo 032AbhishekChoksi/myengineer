@@ -4,6 +4,36 @@
 
 ```mermaid
 flowchart LR
+    U["User Goal / Note"] --> R["RouterAgent (fast)"]
+    R --> P["PlannerAgent (reasoning)"]
+    P --> E["Executor (agent_loop per step)"]
+    E --> V["VerificationRunner & Debug Loop"]
+    V --> G["Final Gate & SelfReviewAgent"]
+    G --> S["SummarizerAgent & Memory v2"]
+```
+
+## Phase 6 & 7: Debug Loop & Context Engine
+
+```mermaid
+stateDiagram-v2
+    [*] --> Reproduce
+    Reproduce --> Diagnose: failure confirmed
+    Diagnose --> Patch: submit_diagnosis unlocked
+    Patch --> Verify: edit_file / apply_patch + syntax check
+    Verify --> Fixed: passed & no regressions
+    Verify --> RollbackOrKeep: still failing
+    RollbackOrKeep --> Diagnose: next attempt (under cap)
+    RollbackOrKeep --> FailureReport: exhausted / oscillating
+```
+
+```mermaid
+flowchart LR
+    WS["Workspace Files"] --> SC["Scanner + Secret Hygiene"]
+    SC --> TS["Tree-sitter Symbols & Chunker"]
+    TS --> ST["SQLite FTS5 + Vector Store"]
+    ST --> RET["Hybrid RRF Retrieval + PageRank RepoMap"]
+    RET --> ASM["Context Assembler v2 (Priority + Observation Masking)"]
+```
     UI["Frontend (React + Zustand)"] -->|REST / SSE| API["FastAPI Routers (app/api/)"]
     API --> DI["DI Container (app/deps.py)"]
     DI --> PS["ProjectService"]
@@ -98,6 +128,36 @@ stateDiagram-v2
 
 ```mermaid
 flowchart LR
+    U["User Goal / Note"] --> R["RouterAgent (fast)"]
+    R --> P["PlannerAgent (reasoning)"]
+    P --> E["Executor (agent_loop per step)"]
+    E --> V["VerificationRunner & Debug Loop"]
+    V --> G["Final Gate & SelfReviewAgent"]
+    G --> S["SummarizerAgent & Memory v2"]
+```
+
+## Phase 6 & 7: Debug Loop & Context Engine
+
+```mermaid
+stateDiagram-v2
+    [*] --> Reproduce
+    Reproduce --> Diagnose: failure confirmed
+    Diagnose --> Patch: submit_diagnosis unlocked
+    Patch --> Verify: edit_file / apply_patch + syntax check
+    Verify --> Fixed: passed & no regressions
+    Verify --> RollbackOrKeep: still failing
+    RollbackOrKeep --> Diagnose: next attempt (under cap)
+    RollbackOrKeep --> FailureReport: exhausted / oscillating
+```
+
+```mermaid
+flowchart LR
+    WS["Workspace Files"] --> SC["Scanner + Secret Hygiene"]
+    SC --> TS["Tree-sitter Symbols & Chunker"]
+    TS --> ST["SQLite FTS5 + Vector Store"]
+    ST --> RET["Hybrid RRF Retrieval + PageRank RepoMap"]
+    RET --> ASM["Context Assembler v2 (Priority + Observation Masking)"]
+```
     Q["Research Question"] --> QG["Query Gen (fast, no tools)"]
     QG --> SS["SearchService (dedupe, domain filter, cache)"]
     SS --> SF["SafeFetcher (SSRF + IP pin + robots.txt)"]

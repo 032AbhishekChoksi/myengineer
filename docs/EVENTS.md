@@ -113,3 +113,31 @@ All task events are persisted in the `events` table with a monotonically increas
 - Project channel (`WS /api/ws/projects/{project_id}`):
   - `task_status_changed`: `{"v": 1, "type": "task_status_changed", "ts": "...", "payload": {"task_id": "...", "status": "running"}}`
   - `files_changed`: `{"v": 1, "type": "files_changed", "ts": "...", "payload": {"path": "main.py", "kind": "modify"}}`
+
+### Phase 6 Events (Verification, Debug Loop, Processes)
+
+| Type | Key `payload` Fields | Notes |
+| --- | --- | --- |
+| `profile_detected` | `languages`, `test_framework`, `confidence` | Workspace build/test profile detected |
+| `baseline_started` / `baseline_finished` | `commit_sha`, `partial`, `failure_count`, `summary` | Pre-edit verification baseline |
+| `verification_started` / `verification_finished` | `run_id`, `kind`, `command`, `status`, `summary`, `failure_count`, `flaky_suspected`, `environment_issue` | Structured verification run |
+| `verification_output_delta` | `run_id`, `stream`, `delta` | Live output chunk from verification |
+| `debug_loop_started` | `failure_id`, `failure_name`, `max_attempts` | Bounded debug loop entered |
+| `diagnosis_submitted` | `attempt_no`, `chosen_hypothesis`, `planned_change`, `risk` | Required before patching in debug mode |
+| `fix_attempt_started` / `fix_attempt_finished` | `failure_id`, `attempt_no`, `outcome`, `summary` | Per-attempt outcome (`fixed`, `partial`, `rejected`, `worse`, `no_change`) |
+| `attempt_rolled_back` | `attempt_no`, `commit_sha`, `reason` | Git reset after failed attempt |
+| `integrity_flag_raised` | `flag_id`, `kind`, `file`, `detail` | Test-tampering or lint-suppression warning |
+| `regression_detected` / `flaky_test_detected` | `new_failure_count`, `names` / `run_id`, `command`, `failure_names` | Baseline comparison or retry flakiness |
+| `process_started` / `process_log_delta` / `process_stopped` | `name`, `command`, `port`, `delta`, `exit_code` | Background server process lifecycle |
+| `failure_report_created` | `failure_id`, `attempts_used`, `summary` | Debug exhaustion escalation report |
+| `final_gate_result` / `self_review_finished` | `passed`, `new_failures`, `still_failing`, `fixed`, `integrity_flags` / `findings`, `approved` | Final verification gate & advisory review |
+
+### Phase 7 Events (Context Engine & Memory)
+
+| Type | Key `payload` Fields | Notes |
+| --- | --- | --- |
+| `index_started` / `index_progress` / `index_finished` / `index_error` | `project_id`, `files_done`, `files_total`, `embedding_model`, `message` | Background/manual code indexing |
+| `context_assembled` / `context_compacted` | `step`, `total_tokens`, `available_budget`, `dropped_blocks`, `masked_tool_results`, `deduped_files` | Token-budgeted context assembly |
+| `summary_updated` | `version`, `covers_through_message_id` | Rolling conversation summary |
+| `memory_proposed` / `memory_updated` | `entry_id`, `kind`, `text`, `status` | ProjectMemory v2 entry updates |
+| `pin_changed` | `path`, `action` | Context pin added or removed |
