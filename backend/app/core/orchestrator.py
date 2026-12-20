@@ -16,19 +16,25 @@ from sqlmodel import select
 from app.agents.base import AgentOutputError, TaskContext
 from app.agents.planner import Plan, PlannerAgent, PlanStep, topological_order
 from app.agents.router import IntentType, RouteDecision, RouterAgent
+from app.agents.self_review import SelfReviewAgent
 from app.agents.summarizer import SummarizerAgent
 from app.core.agent_loop import ApprovalWaiter, run_agent_loop
 from app.core.budget import TaskBudgets
+from app.core.debug_loop import git_diff_since, git_head_sha
 from app.core.events import (
     ClarificationAnsweredEvent,
     ClarificationRequestedEvent,
     ErrorEvent,
     EventBus,
+    FinalGateResultEvent,
     PlanApprovalRequestedEvent,
     PlanCreatedEvent,
     PlanRevisedEvent,
+    ProfileDetectedEvent,
     ProjectBriefUpdatedEvent,
+    RegressionDetectedEvent,
     RouteDecidedEvent,
+    SelfReviewFinishedEvent,
     StepFinishedEvent,
     StepStartedEvent,
     TaskFinishedEvent,
@@ -39,12 +45,14 @@ from app.core.snapshots import ensure_git_repo
 from app.core.state_machine import transition_state
 from app.db.models import (
     Clarification,
+    IntegrityFlag,
     PlanStepState,
     Project,
     ProjectBrief,
     Task,
     TaskStatus,
     UserNote,
+    VerificationRun,
     utcnow,
 )
 from app.db.models import Plan as PlanRow
@@ -53,6 +61,9 @@ from app.llm.types import ChatMessage, LLMRequest, LLMRequestMetadata
 from app.sandbox.base import Sandbox
 from app.sandbox.policies import CommandPolicy
 from app.tools.registry import ToolRegistry
+from app.verify.baseline import compare_baseline
+from app.verify.profile import ProfileDetector
+from app.verify.runner import VerificationRunner
 
 logger = structlog.get_logger("app.core.orchestrator")
 
@@ -652,7 +663,103 @@ async def run_orchestrated_task(
             )
             await _set_state("executing")
 
-        # 4. SUMMARIZING + PROJECT BRIEF
+        # 4. FINAL GATE + SELF REVIEW + SUMMARIZING + PROJECT BRIEF
+        final_status = TaskStatus.COMPLETED
+        if changed_files:
+            profile = ProfileDetector().detect(workspace_root)
+            if profile.languages or profile.commands:
+                await event_bus.emit(
+                    task_id,
+                    ProfileDetectedEvent(
+                        languages=profile.languages,
+                        test_framework=profile.test_framework,
+                        confidence=profile.confidence,
+                    ),
+                )
+            test_specs = profile.commands.get("test", [])
+            if test_specs:
+                v_runner = VerificationRunner()
+                gate_res = await v_runner.run(
+                    kind="test",
+                    command=test_specs[0].command,
+                    sandbox=sandbox,
+                    workspace_root=workspace_root,
+                    task_id=task_id,
+                    event_bus=event_bus,
+                    rerun_flaky=False,
+                )
+                comp = compare_baseline([], gate_res.failures)
+                async with session_factory() as session:
+                    flags = (
+                        (
+                            await session.execute(
+                                select(IntegrityFlag).where(
+                                    IntegrityFlag.task_id == task_id,
+                                    IntegrityFlag.status == "flagged",
+                                )
+                            )
+                        )
+                        .scalars()
+                        .all()
+                    )
+                    session.add(
+                        VerificationRun(
+                            task_id=task_id,
+                            project_id=project.id,
+                            kind="test",
+                            command=gate_res.command,
+                            status=gate_res.status,
+                            exit_code=gate_res.exit_code,
+                            duration_ms=gate_res.duration_ms,
+                            summary=gate_res.summary,
+                            results_json={"failures": [f.model_dump() for f in gate_res.failures]},
+                            raw_output_path=gate_res.raw_output_ref,
+                        )
+                    )
+                    await session.commit()
+                gate_passed = (
+                    gate_res.status == "passed" and not comp.has_regressions and len(flags) == 0
+                )
+                await event_bus.emit(
+                    task_id,
+                    FinalGateResultEvent(
+                        passed=gate_passed,
+                        new_failures=len(comp.new_failures),
+                        still_failing=len(comp.still_failing),
+                        fixed=len(comp.fixed),
+                        integrity_flags=len(flags),
+                    ),
+                )
+                if not gate_passed:
+                    if comp.has_regressions:
+                        await event_bus.emit(
+                            task_id,
+                            RegressionDetectedEvent(
+                                new_failure_count=len(comp.new_failures),
+                                names=[f.name for f in comp.new_failures[:5]],
+                            ),
+                        )
+                    final_status = TaskStatus.COMPLETED_WITH_ISSUES
+
+            # Optional advisory self-review (fast role, tool-less)
+            head_sha = await git_head_sha(workspace_root)
+            diff_preview = await git_diff_since(
+                workspace_root, f"{head_sha}~1" if head_sha else None
+            )
+            if diff_preview:
+                agent_ctx.extra["diff_text"] = diff_preview
+                try:
+                    sr_res = await SelfReviewAgent().run(agent_ctx)
+                    await event_bus.emit(
+                        task_id,
+                        SelfReviewFinishedEvent(
+                            findings=sr_res.output.findings,
+                            approved=sr_res.output.approved,
+                        ),
+                    )
+                except AgentOutputError:
+                    pass
+
         await _set_state("summarizing")
         agent_ctx.extra["step_summaries"] = completed_summaries
         agent_ctx.extra["changed_files"] = changed_files
@@ -690,7 +797,7 @@ async def run_orchestrated_task(
                 ProjectBriefUpdatedEvent(project_id=str(project.id), brief_text=new_brief),
             )
 
-        await _finish(TaskStatus.COMPLETED, summary=final_summary)
+        await _finish(final_status, summary=final_summary)
     except asyncio.CancelledError:
         await _finish(TaskStatus.CANCELLED, error="Task cancelled")
         raise

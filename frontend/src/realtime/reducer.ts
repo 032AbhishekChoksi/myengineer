@@ -43,6 +43,11 @@ export function createInitialTaskViewState(
       latestFrameB64: null,
       actions: [],
     },
+    verifications: [],
+    debugAttempts: [],
+    processes: [],
+    finalGate: null,
+    failureReport: null,
   };
 }
 
@@ -524,6 +529,166 @@ function applyEvent(state: TaskViewState, env: EventEnvelope): TaskViewState {
           ...state.browser,
           active: false,
         },
+      };
+
+    case "verification_started":
+      return {
+        ...base,
+        verifications: [
+          ...state.verifications,
+          {
+            runId: String(p.run_id ?? ""),
+            kind: String(p.kind ?? "test"),
+            command: String(p.command ?? ""),
+            status: "running",
+            summary: "Running...",
+            failureCount: 0,
+            flakySuspected: false,
+          },
+        ],
+      };
+
+    case "verification_finished": {
+      const rid = String(p.run_id ?? "");
+      return {
+        ...base,
+        verifications: state.verifications.map((v) =>
+          v.runId === rid
+            ? {
+                ...v,
+                status: String(p.status ?? "passed"),
+                summary: String(p.summary ?? ""),
+                failureCount: Number(p.failure_count ?? 0),
+                flakySuspected: Boolean(p.flaky_suspected),
+              }
+            : v,
+        ),
+      };
+    }
+
+    case "fix_attempt_started":
+      return {
+        ...base,
+        debugAttempts: [
+          ...state.debugAttempts,
+          {
+            failureId: String(p.failure_id ?? ""),
+            attemptNo: Number(p.attempt_no ?? 1),
+            outcome: "running",
+            summary: "Diagnosing & patching...",
+            rolledBack: false,
+          },
+        ],
+      };
+
+    case "diagnosis_submitted": {
+      const attNo = Number(p.attempt_no ?? 1);
+      return {
+        ...base,
+        debugAttempts: state.debugAttempts.map((a) =>
+          a.attemptNo === attNo
+            ? { ...a, hypothesis: String(p.planned_change ?? p.chosen_hypothesis ?? "") }
+            : a,
+        ),
+      };
+    }
+
+    case "fix_attempt_finished": {
+      const attNo = Number(p.attempt_no ?? 1);
+      return {
+        ...base,
+        debugAttempts: state.debugAttempts.map((a) =>
+          a.attemptNo === attNo
+            ? { ...a, outcome: String(p.outcome ?? ""), summary: String(p.summary ?? "") }
+            : a,
+        ),
+      };
+    }
+
+    case "attempt_rolled_back": {
+      const attNo = Number(p.attempt_no ?? 1);
+      return {
+        ...base,
+        debugAttempts: state.debugAttempts.map((a) =>
+          a.attemptNo === attNo ? { ...a, rolledBack: true } : a,
+        ),
+      };
+    }
+
+    case "process_started":
+      return {
+        ...base,
+        processes: [
+          ...state.processes,
+          {
+            name: String(p.name ?? ""),
+            command: String(p.command ?? ""),
+            status: "running",
+            port: typeof p.port === "number" ? p.port : null,
+            logs: [],
+          },
+        ],
+      };
+
+    case "process_log_delta": {
+      const pname = String(p.name ?? "");
+      const delta = String(p.delta ?? "");
+      return {
+        ...base,
+        processes: state.processes.map((pr) =>
+          pr.name === pname ? { ...pr, logs: [...pr.logs.slice(-199), delta] } : pr,
+        ),
+      };
+    }
+
+    case "process_stopped": {
+      const pname = String(p.name ?? "");
+      return {
+        ...base,
+        processes: state.processes.map((pr) =>
+          pr.name === pname
+            ? {
+                ...pr,
+                status: "stopped",
+                exitCode: typeof p.exit_code === "number" ? p.exit_code : null,
+              }
+            : pr,
+        ),
+      };
+    }
+
+    case "final_gate_result":
+      return {
+        ...base,
+        finalGate: {
+          passed: Boolean(p.passed),
+          newFailures: Number(p.new_failures ?? 0),
+          stillFailing: Number(p.still_failing ?? 0),
+          fixed: Number(p.fixed ?? 0),
+          integrityFlags: Number(p.integrity_flags ?? 0),
+          selfReviewFindings: state.finalGate?.selfReviewFindings ?? [],
+        },
+      };
+
+    case "self_review_finished":
+      return {
+        ...base,
+        finalGate: {
+          passed: state.finalGate?.passed ?? true,
+          newFailures: state.finalGate?.newFailures ?? 0,
+          stillFailing: state.finalGate?.stillFailing ?? 0,
+          fixed: state.finalGate?.fixed ?? 0,
+          integrityFlags: state.finalGate?.integrityFlags ?? 0,
+          selfReviewFindings: Array.isArray(p.findings)
+            ? p.findings.map((f) => String(f))
+            : [],
+        },
+      };
+
+    case "failure_report_created":
+      return {
+        ...base,
+        failureReport: p,
       };
 
     default:

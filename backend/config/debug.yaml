@@ -1,0 +1,9 @@
+# Phase 6 debug-loop limits and integrity settings
+debug:
+  max_attempts_per_failure: 4
+  max_debug_steps_per_attempt: 10
+  max_total_debug_tokens: 80000
+  per_failure_wall_clock_s: 300
+  diff_similarity_threshold: 0.90
+  large_diff_line_ratio: 0.65
+  retention_days: 14

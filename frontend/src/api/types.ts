@@ -288,3 +288,73 @@ export interface PendingClarification {
   options_json: string[];
   status: string;
 }
+
+export interface ProjectProfile {
+  languages: string[];
+  package_managers: string[];
+  commands: Record<string, { command: string; cwd: string; timeout_s: number }[]>;
+  test_framework: string | null;
+  entrypoints: string[];
+  confidence: number;
+  evidence: string[];
+}
+
+export interface VerificationFailure {
+  id: string;
+  name: string;
+  file: string | null;
+  line: number | null;
+  message: string;
+  exception_type: string | null;
+  stack: { file: string; line: number | null; function: string | null; in_workspace: boolean }[];
+  snippet: string | null;
+  category: string;
+}
+
+export interface VerificationRunItem {
+  id: string;
+  step_id?: string | null;
+  kind: string;
+  command: string;
+  status: string;
+  exit_code: number | null;
+  duration_ms: number;
+  summary: string;
+  failures: VerificationFailure[];
+  created_at: string;
+}
+
+export interface FixAttemptItem {
+  id: string;
+  failure_id: string;
+  attempt_no: number;
+  diagnosis: Record<string, unknown>;
+  diff_text: string;
+  diff_hash: string;
+  outcome: string;
+  rolled_back: boolean;
+  commit_sha: string | null;
+  tokens: number;
+  cost_usd: number;
+  created_at: string;
+}
+
+export interface IntegrityFlagItem {
+  id: string;
+  kind: string;
+  file_path: string;
+  detail: string;
+  status: string;
+  reason: string | null;
+  created_at: string;
+}
+
+export interface ProcessRecordItem {
+  id: string;
+  name: string;
+  command: string;
+  status: string;
+  port: number | null;
+  exit_code: number | null;
+  started_at: string;
+}

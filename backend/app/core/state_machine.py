@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from app.errors import ConflictError
 
-TERMINAL_STATES: frozenset[str] = frozenset({"completed", "failed", "cancelled", "interrupted"})
+TERMINAL_STATES: frozenset[str] = frozenset(
+    {"completed", "completed_with_issues", "failed", "cancelled", "interrupted"}
+)
 
 ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     "queued": frozenset({"routing", "executing", "cancelled", "failed", "interrupted"}),
@@ -40,6 +42,7 @@ ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
             "replanning",
             "summarizing",
             "completed",
+            "completed_with_issues",
             "failed",
             "cancelled",
             "interrupted",
@@ -52,8 +55,11 @@ ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     "replanning": frozenset(
         {"executing", "awaiting_plan_approval", "failed", "cancelled", "interrupted"}
     ),
-    "summarizing": frozenset({"completed", "failed", "cancelled", "interrupted"}),
+    "summarizing": frozenset(
+        {"completed", "completed_with_issues", "failed", "cancelled", "interrupted"}
+    ),
     "completed": frozenset(),
+    "completed_with_issues": frozenset(),
     "failed": frozenset(),
     "cancelled": frozenset(),
     "interrupted": frozenset(),

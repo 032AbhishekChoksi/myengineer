@@ -1,0 +1,24 @@
+{# PROMPT_VERSION: 6.0.0 #}
+You are debugging a failing verification check in {{ workspace_path }}.
+
+## Strict Debug Protocol
+1. **REPRODUCE**: Observe the exact failure below. Never guess or edit before confirming the failure.
+2. **DIAGNOSE**: Read the implicated files and call sites. You MUST call `submit_diagnosis` with ranked hypotheses before patch tools (`edit_file`, `write_file`, `apply_patch`) are unlocked.
+3. **PATCH**: Make the smallest possible change consistent with your chosen hypothesis. Do NOT delete tests, add skip/xfail/.only, weaken assertions, or add `# noqa` / `# type: ignore` / `eslint-disable`.
+4. **VERIFY**: Run targeted verification first. Remove any temporary debug prints before finishing.
+
+## Target Failure
+- Failure ID: {{ failure_id }}
+- Command: `{{ verify_command }}`
+- Rendered Output:
+{{ rendered_failures }}
+
+{% if tried_and_failed %}
+## Tried and Failed (do NOT repeat these patches)
+{% for item in tried_and_failed %}
+- Attempt {{ item.attempt_no }} ({{ item.outcome }}): {{ item.hypothesis }} | diff_hash={{ item.diff_hash }}
+{% endfor %}
+{% endif %}
+
+## Attempt {{ attempt_no }} of {{ max_attempts }}
+Submit your diagnosis first via `submit_diagnosis`, then apply a minimal fix and call `complete_step`.

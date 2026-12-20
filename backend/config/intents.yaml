@@ -11,9 +11,16 @@ intents:
       - read_file
       - write_file
       - edit_file
+      - apply_patch
+      - format_file
       - delete_path
       - grep
       - run_command
+      - start_process
+      - read_process_logs
+      - stop_process
+      - list_processes
+      - http_check
       - complete_step
       - propose_plan_change
       - ask_user
@@ -33,9 +40,16 @@ intents:
       - read_file
       - write_file
       - edit_file
+      - apply_patch
+      - format_file
       - delete_path
       - grep
       - run_command
+      - start_process
+      - read_process_logs
+      - stop_process
+      - list_processes
+      - http_check
       - complete_step
       - propose_plan_change
       - ask_user
@@ -55,8 +69,17 @@ intents:
       - read_file
       - write_file
       - edit_file
+      - apply_patch
+      - format_file
+      - submit_diagnosis
+      - delete_path
       - grep
       - run_command
+      - start_process
+      - read_process_logs
+      - stop_process
+      - list_processes
+      - http_check
       - complete_step
       - propose_plan_change
       - ask_user

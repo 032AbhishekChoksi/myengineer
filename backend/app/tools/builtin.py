@@ -351,9 +351,15 @@ class EditFileTool(Tool):
             await ctx.on_file_change(FileChangeRecord(path=rel, kind="modify", diff_text=diff))
 
         replaced = count if a.replace_all else 1
+        msg = f"Edited '{rel}' ({replaced} replacement{'s' if replaced != 1 else ''})."
+        from app.verify.patcher import check_syntax
+
+        syn = check_syntax(rel, updated)
+        if syn:
+            msg += f"\nWARNING (post-edit syntax check): {syn}"
         return ToolResult(
-            content=f"Edited '{rel}' ({replaced} replacement{'s' if replaced != 1 else ''}).",
-            metadata={"path": rel, "replacements": replaced},
+            content=msg,
+            metadata={"path": rel, "replacements": replaced, "syntax_warning": syn},
         )
 
 

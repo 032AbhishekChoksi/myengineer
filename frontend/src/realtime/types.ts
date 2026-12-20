@@ -83,6 +83,43 @@ export interface PendingApprovalItem {
   reason: string;
 }
 
+export interface VerificationSummaryItem {
+  runId: string;
+  kind: string;
+  command: string;
+  status: string;
+  summary: string;
+  failureCount: number;
+  flakySuspected: boolean;
+}
+
+export interface DebugAttemptItem {
+  failureId: string;
+  attemptNo: number;
+  outcome: string;
+  summary: string;
+  rolledBack: boolean;
+  hypothesis?: string;
+}
+
+export interface LiveProcessItem {
+  name: string;
+  command: string;
+  status: "running" | "stopped";
+  port?: number | null;
+  exitCode?: number | null;
+  logs: string[];
+}
+
+export interface FinalGateInfo {
+  passed: boolean;
+  newFailures: number;
+  stillFailing: number;
+  fixed: number;
+  integrityFlags: number;
+  selfReviewFindings: string[];
+}
+
 export interface TaskViewState {
   taskId: string | null;
   status: TaskStatus;
@@ -111,6 +148,11 @@ export interface TaskViewState {
   researchLog: ResearchLogEntry[];
   sourcesCount: number;
   browser: BrowserState;
+  verifications: VerificationSummaryItem[];
+  debugAttempts: DebugAttemptItem[];
+  processes: LiveProcessItem[];
+  finalGate: FinalGateInfo | null;
+  failureReport: Record<string, unknown> | null;
 }
 
 export type TaskAction =

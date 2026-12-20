@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { FinalGateCard } from "./FinalGateCard";
 import {
   ArrowDown,
   CheckCircle2,
@@ -347,6 +348,11 @@ export function AgentTimeline({
             {taskState.error}
           </div>
         )}
+
+        <FinalGateCard
+          finalGate={taskState.finalGate}
+          failureReport={taskState.failureReport}
+        />
 
         {taskState.finalSummary && (
           <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3.5 text-sm dark:border-emerald-900 dark:bg-emerald-950/30">

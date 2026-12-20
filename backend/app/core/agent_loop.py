@@ -100,6 +100,10 @@ async def run_agent_loop(
     on_propose_plan_change: Callable[[str, str], Awaitable[None]] | None = None,
     research_runner: Callable[[str, str], Awaitable[str]] | None = None,
     web_tools_handler: Any = None,
+    process_manager: Any = None,
+    require_diagnosis_before_patch: bool = False,
+    on_submit_diagnosis: Callable[[dict[str, Any]], Awaitable[str | None]] | None = None,
+    failed_patch_hashes: set[str] | None = None,
 ) -> LoopOutcome:
     """Execute the bounded single-agent tool-calling loop for a task or plan step."""
     log = logger.bind(task_id=str(task_id), project_id=str(project_id))
@@ -115,6 +119,7 @@ async def run_agent_loop(
     verified_actions: list[str] = []
     all_changed_files: list[str] = []
     replan_request: tuple[str, str] | None = None
+    diagnosis_submitted = False
 
     async def _update_task(**fields: Any) -> None:
         if step_mode:
@@ -564,11 +569,29 @@ async def run_agent_loop(
                     on_propose_plan_change=_on_propose_change,
                     research_runner=research_runner,
                     web_tools_handler=web_tools_handler,
+                    process_manager=process_manager,
+                    on_submit_diagnosis=on_submit_diagnosis,
+                    failed_patch_hashes=failed_patch_hashes or set(),
                 )
 
                 t0 = time.perf_counter()
                 try:
-                    result = await tool.run(validated_args, ctx)
+                    if (
+                        require_diagnosis_before_patch
+                        and not diagnosis_submitted
+                        and tc.name in ("write_file", "edit_file", "apply_patch")
+                    ):
+                        result = ToolResult(
+                            content=(
+                                "Patching is disabled until a root-cause diagnosis is submitted. "
+                                "Call `submit_diagnosis` first."
+                            ),
+                            is_error=True,
+                        )
+                    else:
+                        result = await tool.run(validated_args, ctx)
+                        if tc.name == "submit_diagnosis" and not result.is_error:
+                            diagnosis_submitted = True
                 except asyncio.CancelledError:
                     return await _finish(TaskStatus.CANCELLED, error="Task cancelled by user")
                 except Exception as exc:

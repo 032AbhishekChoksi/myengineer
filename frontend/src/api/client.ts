@@ -248,6 +248,50 @@ export const apiClient = {
       body: JSON.stringify(settings),
     });
   },
+  getProjectProfile(projectId: string): Promise<import("./types").ProjectProfile> {
+    return request(`/api/projects/${projectId}/profile`);
+  },
+  runManualVerify(
+    projectId: string,
+    kind = "test",
+    targets: string[] = [],
+  ): Promise<Record<string, unknown>> {
+    return request(`/api/projects/${projectId}/verify`, {
+      method: "POST",
+      body: JSON.stringify({ kind, targets }),
+    });
+  },
+  listTaskVerifications(taskId: string): Promise<import("./types").VerificationRunItem[]> {
+    return request(`/api/tasks/${taskId}/verifications`);
+  },
+  listFixAttempts(taskId: string): Promise<import("./types").FixAttemptItem[]> {
+    return request(`/api/tasks/${taskId}/attempts`);
+  },
+  listIntegrityFlags(taskId: string): Promise<import("./types").IntegrityFlagItem[]> {
+    return request(`/api/tasks/${taskId}/integrity-flags`);
+  },
+  decideIntegrityFlag(
+    taskId: string,
+    flagId: string,
+    decision: "approve" | "reject",
+    reason?: string,
+  ): Promise<{ id: string; status: string }> {
+    return request(`/api/tasks/${taskId}/integrity-flags/${flagId}`, {
+      method: "POST",
+      body: JSON.stringify({ decision, reason }),
+    });
+  },
+  getFailureReport(taskId: string): Promise<{ report: Record<string, unknown> | null }> {
+    return request(`/api/tasks/${taskId}/failure-report`);
+  },
+  listTaskProcesses(taskId: string): Promise<import("./types").ProcessRecordItem[]> {
+    return request(`/api/tasks/${taskId}/processes`);
+  },
+  stopTaskProcess(taskId: string, name: string): Promise<{ name: string; status: string }> {
+    return request(`/api/tasks/${taskId}/processes/${encodeURIComponent(name)}/stop`, {
+      method: "POST",
+    });
+  },
   async streamChat(
     projectId: string,
     payload: { content: string; model?: string | null; role?: string | null },

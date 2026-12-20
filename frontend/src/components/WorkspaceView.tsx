@@ -1,5 +1,14 @@
 import { useEffect, useState } from "react";
-import { BookOpen, Code2, FileDiff, Globe, ListChecks, Terminal } from "lucide-react";
+import {
+  Activity,
+  BookOpen,
+  Code2,
+  FileDiff,
+  Globe,
+  ListChecks,
+  ShieldCheck,
+  Terminal,
+} from "lucide-react";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
 import { apiClient } from "../api/client";
 import { ProjectSocket } from "../realtime/projectSocket";
@@ -13,11 +22,21 @@ import { ClarificationCard } from "./ClarificationCard";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { FileTreeEditor } from "./FileTreeEditor";
 import { PlanPanel } from "./PlanPanel";
+import { ProcessesPanel } from "./ProcessesPanel";
 import { SourcesPanel } from "./SourcesPanel";
 import { TerminalPanel } from "./TerminalPanel";
 import { TopBar } from "./TopBar";
+import { VerificationPanel } from "./VerificationPanel";
 
-type RightTab = "files" | "plan" | "terminal" | "changes" | "sources" | "browser";
+type RightTab =
+  | "files"
+  | "plan"
+  | "terminal"
+  | "changes"
+  | "verify"
+  | "processes"
+  | "sources"
+  | "browser";
 
 export function WorkspaceView() {
   const {
@@ -278,6 +297,39 @@ export function WorkspaceView() {
                   <button
                     type="button"
                     role="tab"
+                    aria-selected={rightTab === "verify"}
+                    onClick={() => setRightTab("verify")}
+                    className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium ${
+                      rightTab === "verify"
+                        ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-slate-100"
+                        : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                    }`}
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                    Verify
+                    {taskState.verifications.length > 0 && (
+                      <span className="rounded-full bg-slate-200 px-1.5 text-[10px] dark:bg-slate-700">
+                        {taskState.verifications.length}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={rightTab === "processes"}
+                    onClick={() => setRightTab("processes")}
+                    className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium ${
+                      rightTab === "processes"
+                        ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-slate-100"
+                        : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                    }`}
+                  >
+                    <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+                    Processes
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
                     aria-selected={rightTab === "browser"}
                     onClick={() => setRightTab("browser")}
                     className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium ${
@@ -317,6 +369,17 @@ export function WorkspaceView() {
                   {rightTab === "changes" && <ChangesPanel changes={taskState.fileChanges} />}
                   {rightTab === "sources" && (
                     <SourcesPanel taskId={activeTaskId} sourcesCount={taskState.sourcesCount} />
+                  )}
+                  {rightTab === "verify" && (
+                    <VerificationPanel
+                      projectId={activeProjectId}
+                      taskId={activeTaskId}
+                      liveVerifications={taskState.verifications}
+                      debugAttempts={taskState.debugAttempts}
+                    />
+                  )}
+                  {rightTab === "processes" && (
+                    <ProcessesPanel taskId={activeTaskId} processes={taskState.processes} />
                   )}
                   {rightTab === "browser" && (
                     <BrowserPanel taskId={activeTaskId} browser={taskState.browser} />

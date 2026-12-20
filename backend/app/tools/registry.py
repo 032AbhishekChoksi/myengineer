@@ -49,6 +49,16 @@ def create_default_registry() -> ToolRegistry:
         WriteFileTool,
     )
     from app.tools.plan_tools import AskUserTool, CompleteStepTool, ProposePlanChangeTool
+    from app.tools.verify_tools import (
+        ApplyPatchTool,
+        FormatFileTool,
+        HttpCheckTool,
+        ListProcessesTool,
+        ReadProcessLogsTool,
+        StartProcessTool,
+        StopProcessTool,
+        SubmitDiagnosisTool,
+    )
     from app.tools.web_tools import (
         BrowserClickTool,
         BrowserOpenTool,
@@ -83,6 +93,14 @@ def create_default_registry() -> ToolRegistry:
         BrowserTypeTool(),
         BrowserScrollTool(),
         BrowserScreenshotTool(),
+        ApplyPatchTool(),
+        FormatFileTool(),
+        SubmitDiagnosisTool(),
+        StartProcessTool(),
+        ReadProcessLogsTool(),
+        StopProcessTool(),
+        ListProcessesTool(),
+        HttpCheckTool(),
     ):
         registry.register(tool)
     return registry

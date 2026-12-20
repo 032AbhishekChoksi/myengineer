@@ -329,6 +329,153 @@ class BrowserSessionClosedEvent(BaseModel):
     reason: str = "closed"
 
 
+# --- Phase 6 Events ---
+
+
+class ProfileDetectedEvent(BaseModel):
+    type: Literal["profile_detected"] = "profile_detected"
+    languages: list[str] = Field(default_factory=list)
+    test_framework: str | None = None
+    confidence: float = 0.0
+
+
+class BaselineStartedEvent(BaseModel):
+    type: Literal["baseline_started"] = "baseline_started"
+    commit_sha: str | None = None
+
+
+class BaselineFinishedEvent(BaseModel):
+    type: Literal["baseline_finished"] = "baseline_finished"
+    partial: bool = False
+    failure_count: int = 0
+    summary: str = ""
+
+
+class VerificationStartedEvent(BaseModel):
+    type: Literal["verification_started"] = "verification_started"
+    run_id: str
+    kind: str
+    command: str
+
+
+class VerificationOutputDeltaEvent(BaseModel):
+    type: Literal["verification_output_delta"] = "verification_output_delta"
+    run_id: str
+    stream: str
+    delta: str
+
+
+class VerificationFinishedEvent(BaseModel):
+    type: Literal["verification_finished"] = "verification_finished"
+    run_id: str
+    kind: str
+    status: str
+    summary: str
+    duration_ms: int = 0
+    failure_count: int = 0
+    flaky_suspected: bool = False
+    environment_issue: bool = False
+
+
+class DebugLoopStartedEvent(BaseModel):
+    type: Literal["debug_loop_started"] = "debug_loop_started"
+    failure_id: str
+    failure_name: str
+    max_attempts: int
+
+
+class DiagnosisSubmittedEvent(BaseModel):
+    type: Literal["diagnosis_submitted"] = "diagnosis_submitted"
+    attempt_no: int
+    chosen_hypothesis: str
+    planned_change: str
+    risk: str = "low"
+
+
+class FixAttemptStartedEvent(BaseModel):
+    type: Literal["fix_attempt_started"] = "fix_attempt_started"
+    failure_id: str
+    attempt_no: int
+
+
+class FixAttemptFinishedEvent(BaseModel):
+    type: Literal["fix_attempt_finished"] = "fix_attempt_finished"
+    failure_id: str
+    attempt_no: int
+    outcome: str
+    summary: str = ""
+
+
+class AttemptRolledBackEvent(BaseModel):
+    type: Literal["attempt_rolled_back"] = "attempt_rolled_back"
+    attempt_no: int
+    commit_sha: str | None = None
+    reason: str = ""
+
+
+class IntegrityFlagRaisedEvent(BaseModel):
+    type: Literal["integrity_flag_raised"] = "integrity_flag_raised"
+    flag_id: str
+    kind: str
+    file: str
+    detail: str
+
+
+class RegressionDetectedEvent(BaseModel):
+    type: Literal["regression_detected"] = "regression_detected"
+    new_failure_count: int
+    names: list[str] = Field(default_factory=list)
+
+
+class FlakyTestDetectedEvent(BaseModel):
+    type: Literal["flaky_test_detected"] = "flaky_test_detected"
+    run_id: str
+    command: str
+    failure_names: list[str] = Field(default_factory=list)
+
+
+class ProcessStartedEvent(BaseModel):
+    type: Literal["process_started"] = "process_started"
+    name: str
+    command: str
+    port: int | None = None
+
+
+class ProcessLogDeltaEvent(BaseModel):
+    type: Literal["process_log_delta"] = "process_log_delta"
+    name: str
+    stream: str = "stdout"
+    delta: str
+
+
+class ProcessStoppedEvent(BaseModel):
+    type: Literal["process_stopped"] = "process_stopped"
+    name: str
+    exit_code: int | None = None
+
+
+class FailureReportCreatedEvent(BaseModel):
+    type: Literal["failure_report_created"] = "failure_report_created"
+    failure_id: str
+    attempts_used: int
+    summary: str
+
+
+class FinalGateResultEvent(BaseModel):
+    type: Literal["final_gate_result"] = "final_gate_result"
+    passed: bool
+    new_failures: int = 0
+    still_failing: int = 0
+    fixed: int = 0
+    integrity_flags: int = 0
+
+
+class SelfReviewFinishedEvent(BaseModel):
+    type: Literal["self_review_finished"] = "self_review_finished"
+    findings: list[str] = Field(default_factory=list)
+    approved: bool = True
+
+
 AgentEvent = Annotated[
     TaskStartedEvent
     | ThoughtDeltaEvent
@@ -368,7 +515,27 @@ AgentEvent = Annotated[
     | BrowserSessionStartedEvent
     | BrowserFrameEvent
     | BrowserActionEvent
-    | BrowserSessionClosedEvent,
+    | BrowserSessionClosedEvent
+    | ProfileDetectedEvent
+    | BaselineStartedEvent
+    | BaselineFinishedEvent
+    | VerificationStartedEvent
+    | VerificationOutputDeltaEvent
+    | VerificationFinishedEvent
+    | DebugLoopStartedEvent
+    | DiagnosisSubmittedEvent
+    | FixAttemptStartedEvent
+    | FixAttemptFinishedEvent
+    | AttemptRolledBackEvent
+    | IntegrityFlagRaisedEvent
+    | RegressionDetectedEvent
+    | FlakyTestDetectedEvent
+    | ProcessStartedEvent
+    | ProcessLogDeltaEvent
+    | ProcessStoppedEvent
+    | FailureReportCreatedEvent
+    | FinalGateResultEvent
+    | SelfReviewFinishedEvent,
     Field(discriminator="type"),
 ]
 

@@ -31,6 +31,7 @@ class TaskStatus(StrEnum):
     RUNNING = "running"
     WAITING_APPROVAL = "waiting_approval"
     COMPLETED = "completed"
+    COMPLETED_WITH_ISSUES = "completed_with_issues"
     FAILED = "failed"
     CANCELLED = "cancelled"
     INTERRUPTED = "interrupted"
@@ -606,3 +607,141 @@ class PageCache(SQLModel, table=True):
     expires_at: datetime = Field(
         sa_column=Column(DateTime(timezone=True), nullable=False, index=True),
     )
+
+
+# --- Phase 6 Models ---
+
+
+class VerificationRun(SQLModel, table=True):
+    """Persisted result of a test, lint, typecheck, build, or run verification."""
+
+    __tablename__ = "verification_runs"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    task_id: uuid.UUID | None = Field(
+        default=None,
+        sa_column=Column(ForeignKey("tasks.id", ondelete="CASCADE"), nullable=True, index=True),
+    )
+    project_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True),
+    )
+    step_id: str | None = Field(default=None, max_length=64)
+    kind: str = Field(max_length=32)
+    command: str = Field(max_length=1024)
+    status: str = Field(max_length=32)
+    exit_code: int | None = Field(default=None)
+    duration_ms: int = Field(default=0)
+    summary: str = Field(default="", max_length=512)
+    results_json: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, default=dict),
+    )
+    raw_output_path: str = Field(default="", max_length=1024)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class Baseline(SQLModel, table=True):
+    """Pre-edit verification baseline captured for a task."""
+
+    __tablename__ = "baselines"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    task_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True),
+    )
+    commit_sha: str | None = Field(default=None, max_length=64)
+    verification_run_id: uuid.UUID | None = Field(
+        default=None,
+        sa_column=Column(ForeignKey("verification_runs.id", ondelete="SET NULL"), nullable=True),
+    )
+    partial: bool = Field(default=False)
+    notes: str = Field(default="", sa_column=Column(Text, nullable=False, default=""))
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class FixAttempt(SQLModel, table=True):
+    """Single diagnosis + patch + verification attempt in the debug loop."""
+
+    __tablename__ = "fix_attempts"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    task_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True),
+    )
+    step_id: str | None = Field(default=None, max_length=64)
+    failure_id: str = Field(max_length=64, index=True)
+    attempt_no: int = Field(default=1)
+    diagnosis_json: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, default=dict),
+    )
+    diff_text: str = Field(default="", sa_column=Column(Text, nullable=False, default=""))
+    diff_hash: str = Field(default="", max_length=64)
+    outcome: str = Field(default="no_change", max_length=32)
+    verification_run_id: uuid.UUID | None = Field(
+        default=None,
+        sa_column=Column(ForeignKey("verification_runs.id", ondelete="SET NULL"), nullable=True),
+    )
+    commit_sha: str | None = Field(default=None, max_length=64)
+    rolled_back: bool = Field(default=False)
+    tokens: int = Field(default=0)
+    cost_usd: float = Field(default=0.0)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class IntegrityFlag(SQLModel, table=True):
+    """Suspicious diff pattern requiring human review (tampering/suppression)."""
+
+    __tablename__ = "integrity_flags"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    task_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True),
+    )
+    attempt_id: uuid.UUID | None = Field(
+        default=None,
+        sa_column=Column(ForeignKey("fix_attempts.id", ondelete="SET NULL"), nullable=True),
+    )
+    kind: str = Field(max_length=32)
+    file_path: str = Field(default="", max_length=512)
+    detail: str = Field(default="", sa_column=Column(Text, nullable=False, default=""))
+    status: str = Field(default="flagged", max_length=32)
+    reason: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class ProcessRecord(SQLModel, table=True):
+    """Background process started inside the sandbox for server/app verification."""
+
+    __tablename__ = "process_records"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    task_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True),
+    )
+    name: str = Field(max_length=128)
+    command: str = Field(max_length=1024)
+    status: str = Field(default="running", max_length=32)
+    port: int | None = Field(default=None)
+    started_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    ended_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+    )
+    exit_code: int | None = Field(default=None)
+    log_path: str = Field(default="", max_length=1024)

@@ -55,6 +55,10 @@ class ToolContext:
     on_propose_plan_change: Callable[[str, str], Awaitable[None]] | None = None
     research_runner: Callable[[str, str], Awaitable[str]] | None = None
     web_tools_handler: Any = None
+    # Phase 6 process manager & diagnosis callback
+    process_manager: Any = None
+    on_submit_diagnosis: Callable[[dict[str, Any]], Awaitable[str | None]] | None = None
+    failed_patch_hashes: set[str] = field(default_factory=set)
 
 
 class Tool(ABC):

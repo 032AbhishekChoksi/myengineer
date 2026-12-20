@@ -18,6 +18,7 @@ from app.api.projects import router as projects_router
 from app.api.research import router as research_router
 from app.api.settings import router as settings_router
 from app.api.tasks import router as tasks_router
+from app.api.verify import router as verify_router
 from app.api.ws import router as ws_router
 from app.config import Settings
 from app.core.events import EventBus
@@ -109,6 +110,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(tasks_router)
     app.include_router(plans_router)
     app.include_router(research_router)
+    app.include_router(verify_router)
     app.include_router(files_router)
     app.include_router(ws_router)
 
