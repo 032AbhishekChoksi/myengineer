@@ -1,0 +1,183 @@
+providers:
+  fake:
+    display_name: Fake (Local Test)
+    type: fake
+    requires_api_key: false
+  openai:
+    display_name: OpenAI
+    type: openai
+    base_url: https://api.openai.com/v1
+    requires_api_key: true
+  anthropic:
+    display_name: Anthropic
+    type: anthropic
+    requires_api_key: true
+  gemini:
+    display_name: Google Gemini
+    type: gemini
+    requires_api_key: true
+  ollama:
+    display_name: Ollama (Local)
+    type: ollama
+    base_url: http://localhost:11434
+    requires_api_key: false
+  groq:
+    display_name: Groq (OpenAI-compatible)
+    type: openai
+    base_url: https://api.groq.com/openai/v1
+    requires_api_key: true
+  mistral:
+    display_name: Mistral (OpenAI-compatible)
+    type: openai
+    base_url: https://api.mistral.ai/v1
+    requires_api_key: true
+  openrouter:
+    display_name: OpenRouter (OpenAI-compatible)
+    type: openai
+    base_url: https://openrouter.ai/api/v1
+    requires_api_key: true
+  lmstudio:
+    display_name: LM Studio (OpenAI-compatible)
+    type: openai
+    base_url: http://localhost:1234/v1
+    requires_api_key: false
+  vllm:
+    display_name: vLLM (OpenAI-compatible)
+    type: openai
+    base_url: http://localhost:8001/v1
+    requires_api_key: false
+
+roles:
+  reasoning:
+    default: fake/fake-reasoning
+    fallbacks:
+      - openai/gpt-4.1
+      - anthropic/claude-sonnet-4-20250514
+  coding:
+    default: fake/fake-coding
+    fallbacks:
+      - anthropic/claude-sonnet-4-20250514
+      - openai/gpt-4.1
+  fast:
+    default: fake/fake-fast
+    fallbacks:
+      - openai/gpt-4.1-mini
+      - gemini/gemini-2.5-flash
+
+models:
+  - id: fake/fake-coding
+    provider: fake
+    model_name: fake-coding
+    display_name: Fake Coding
+    context_window: 128000
+    input_cost_per_1m: 0.0
+    output_cost_per_1m: 0.0
+    supports_json_schema: true
+
+  - id: fake/fake-reasoning
+    provider: fake
+    model_name: fake-reasoning
+    display_name: Fake Reasoning
+    context_window: 128000
+    input_cost_per_1m: 0.0
+    output_cost_per_1m: 0.0
+    supports_json_schema: true
+
+  - id: fake/fake-fast
+    provider: fake
+    model_name: fake-fast
+    display_name: Fake Fast
+    context_window: 64000
+    input_cost_per_1m: 0.0
+    output_cost_per_1m: 0.0
+    supports_json_schema: true
+
+  - id: openai/gpt-4.1
+    provider: openai
+    model_name: gpt-4.1
+    display_name: GPT-4.1
+    context_window: 1000000
+    input_cost_per_1m: 2.0
+    output_cost_per_1m: 8.0
+    supports_json_schema: true
+
+  - id: openai/gpt-4.1-mini
+    provider: openai
+    model_name: gpt-4.1-mini
+    display_name: GPT-4.1 Mini
+    context_window: 1000000
+    input_cost_per_1m: 0.4
+    output_cost_per_1m: 1.6
+    supports_json_schema: true
+
+  - id: anthropic/claude-sonnet-4-20250514
+    provider: anthropic
+    model_name: claude-sonnet-4-20250514
+    display_name: Claude Sonnet 4
+    context_window: 200000
+    input_cost_per_1m: 3.0
+    output_cost_per_1m: 15.0
+    supports_json_schema: true
+
+  - id: anthropic/claude-3-5-haiku-latest
+    provider: anthropic
+    model_name: claude-3-5-haiku-latest
+    display_name: Claude 3.5 Haiku
+    context_window: 200000
+    input_cost_per_1m: 0.8
+    output_cost_per_1m: 4.0
+    supports_json_schema: true
+
+  - id: gemini/gemini-2.5-pro
+    provider: gemini
+    model_name: gemini-2.5-pro
+    display_name: Gemini 2.5 Pro
+    context_window: 1000000
+    input_cost_per_1m: 1.25
+    output_cost_per_1m: 10.0
+    supports_json_schema: true
+
+  - id: gemini/gemini-2.5-flash
+    provider: gemini
+    model_name: gemini-2.5-flash
+    display_name: Gemini 2.5 Flash
+    context_window: 1000000
+    input_cost_per_1m: 0.15
+    output_cost_per_1m: 0.6
+    supports_json_schema: true
+
+  - id: ollama/qwen2.5-coder:14b
+    provider: ollama
+    model_name: qwen2.5-coder:14b
+    display_name: Qwen 2.5 Coder 14B (Ollama)
+    context_window: 32768
+    input_cost_per_1m: 0.0
+    output_cost_per_1m: 0.0
+    supports_json_schema: true
+
+  - id: groq/llama-3.3-70b-versatile
+    provider: groq
+    model_name: llama-3.3-70b-versatile
+    display_name: Llama 3.3 70B (Groq)
+    context_window: 131072
+    input_cost_per_1m: 0.59
+    output_cost_per_1m: 0.79
+    supports_json_schema: true
+
+  - id: mistral/mistral-large-latest
+    provider: mistral
+    model_name: mistral-large-latest
+    display_name: Mistral Large
+    context_window: 128000
+    input_cost_per_1m: 2.0
+    output_cost_per_1m: 6.0
+    supports_json_schema: true
+
+  - id: openrouter/anthropic/claude-sonnet-4
+    provider: openrouter
+    model_name: anthropic/claude-sonnet-4
+    display_name: Claude Sonnet 4 (OpenRouter)
+    context_window: 200000
+    input_cost_per_1m: 3.0
+    output_cost_per_1m: 15.0
+    supports_json_schema: true

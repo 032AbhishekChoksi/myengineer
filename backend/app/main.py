@@ -10,11 +10,14 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.health import router as health_router
+from app.api.llm import router as llm_router
 from app.api.messages import router as messages_router
 from app.api.projects import router as projects_router
+from app.api.settings import router as settings_router
 from app.config import Settings
 from app.db.session import create_engine_from_settings, create_session_factory
 from app.errors import register_exception_handlers
+from app.llm.registry import ModelRegistry
 from app.logging import RequestIDMiddleware, configure_logging
 
 
@@ -46,6 +49,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = resolved_settings
     app.state.engine = engine
     app.state.session_factory = session_factory
+    app.state.model_registry = ModelRegistry()
+    app.state.provider_overrides = {}
 
     app.add_middleware(
         CORSMiddleware,
@@ -62,5 +67,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health_router)
     app.include_router(projects_router)
     app.include_router(messages_router)
+    app.include_router(settings_router)
+    app.include_router(llm_router)
 
     return app
