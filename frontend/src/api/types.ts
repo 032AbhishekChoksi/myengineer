@@ -52,3 +52,66 @@ export interface HealthStatus {
   status: string;
   database: string;
 }
+
+export interface ModelInfo {
+  id: string;
+  provider: string;
+  model_name: string;
+  display_name: string;
+  context_window: number;
+  input_cost_per_1m: number;
+  output_cost_per_1m: number;
+  supports_json_schema: boolean;
+  available: boolean;
+}
+
+export interface ProviderStatus {
+  provider: string;
+  display_name: string;
+  requires_api_key: boolean;
+  configured: boolean;
+  source: string;
+  masked_key: string | null;
+  base_url: string | null;
+}
+
+export interface ProviderTestResult {
+  provider: string;
+  ok: boolean;
+  error: string | null;
+}
+
+export interface ModelRoleConfig {
+  default: string | null;
+  fallbacks: string[];
+}
+
+export interface ModelRolesPayload {
+  roles: Record<string, ModelRoleConfig>;
+}
+
+export interface StreamUsage {
+  input_tokens: number;
+  output_tokens: number;
+  total: number;
+  cost_usd: number | null;
+  estimated: boolean;
+}
+
+export interface UsageBreakdownItem {
+  date: string;
+  provider: string;
+  model: string;
+  calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+}
+
+export interface UsageSummary {
+  total_calls: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_cost_usd: number;
+  breakdown: UsageBreakdownItem[];
+}

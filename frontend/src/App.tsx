@@ -2,14 +2,17 @@ import { useEffect } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { ChatPanel } from "./components/ChatPanel";
 import { Sidebar } from "./components/Sidebar";
+import { SettingsPage } from "./pages/SettingsPage";
+import { UsagePage } from "./pages/UsagePage";
 import { useAppStore } from "./store/useAppStore";
 
 function WorkspaceShell() {
-  const { error, clearError, fetchProjects } = useAppStore();
+  const { error, clearError, fetchProjects, fetchModels } = useAppStore();
 
   useEffect(() => {
     void fetchProjects();
-  }, [fetchProjects]);
+    void fetchModels();
+  }, [fetchProjects, fetchModels]);
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
@@ -31,6 +34,9 @@ function WorkspaceShell() {
           </div>
         )}
         <Routes>
+          <Route path="/" element={<ChatPanel />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/usage" element={<UsagePage />} />
           <Route path="*" element={<ChatPanel />} />
         </Routes>
       </div>

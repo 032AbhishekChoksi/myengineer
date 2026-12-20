@@ -1,5 +1,6 @@
-import { FolderGit2, Moon, Plus, Sun, Trash2 } from "lucide-react";
+import { BarChart3, FolderGit2, MessageSquare, Moon, Plus, Settings, Sun, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { NavLink, useNavigate } from "react-router-dom";
 import { useAppStore } from "../store/useAppStore";
 
 export function Sidebar() {
@@ -12,6 +13,7 @@ export function Sidebar() {
     createProject,
     deleteProject,
   } = useAppStore();
+  const navigate = useNavigate();
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [name, setName] = useState("");
@@ -76,7 +78,10 @@ export function Sidebar() {
                 <li key={project.id} className="group flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => void selectProject(project.id)}
+                    onClick={() => {
+                      void selectProject(project.id);
+                      navigate("/");
+                    }}
                     aria-current={isActive ? "page" : undefined}
                     className={`flex-1 truncate rounded-md px-3 py-2 text-left text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
                       isActive
@@ -100,6 +105,49 @@ export function Sidebar() {
           </ul>
         )}
       </nav>
+
+      <div className="border-t border-slate-200 p-2 dark:border-slate-800">
+        <NavLink
+          to="/"
+          end
+          className={({ isActive }) =>
+            `flex items-center gap-2 rounded-md px-3 py-2 text-sm ${
+              isActive
+                ? "bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
+                : "text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800"
+            }`
+          }
+        >
+          <MessageSquare className="h-4 w-4" />
+          Chat
+        </NavLink>
+        <NavLink
+          to="/usage"
+          className={({ isActive }) =>
+            `flex items-center gap-2 rounded-md px-3 py-2 text-sm ${
+              isActive
+                ? "bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
+                : "text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800"
+            }`
+          }
+        >
+          <BarChart3 className="h-4 w-4" />
+          Usage
+        </NavLink>
+        <NavLink
+          to="/settings"
+          className={({ isActive }) =>
+            `flex items-center gap-2 rounded-md px-3 py-2 text-sm ${
+              isActive
+                ? "bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
+                : "text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800"
+            }`
+          }
+        >
+          <Settings className="h-4 w-4" />
+          Settings
+        </NavLink>
+      </div>
 
       {dialogOpen && (
         <div

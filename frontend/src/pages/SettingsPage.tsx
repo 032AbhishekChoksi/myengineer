@@ -1,0 +1,263 @@
+import { CheckCircle2, KeyRound, Loader2, Trash2, XCircle } from "lucide-react";
+import { useEffect, useState } from "react";
+import { apiClient } from "../api/client";
+import type { ModelInfo, ModelRolesPayload, ProviderStatus } from "../api/types";
+import { useAppStore } from "../store/useAppStore";
+
+export function SettingsPage() {
+  const { fetchModels } = useAppStore();
+  const [providers, setProviders] = useState<ProviderStatus[]>([]);
+  const [models, setModels] = useState<ModelInfo[]>([]);
+  const [roles, setRoles] = useState<ModelRolesPayload["roles"]>({});
+  const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({});
+  const [urlDrafts, setUrlDrafts] = useState<Record<string, string>>({});
+  const [testResults, setTestResults] = useState<
+    Record<string, { ok: boolean; error: string | null }>
+  >({});
+  const [testing, setTesting] = useState<Record<string, boolean>>({});
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  async function loadAll() {
+    const [provList, modelList, rolePayload] = await Promise.all([
+      apiClient.listProviders(),
+      apiClient.listModels(),
+      apiClient.getModelRoles(),
+    ]);
+    setProviders(provList);
+    setModels(modelList);
+    setRoles(rolePayload.roles);
+    const urls: Record<string, string> = {};
+    for (const p of provList) {
+      urls[p.provider] = p.base_url ?? "";
+    }
+    setUrlDrafts(urls);
+  }
+
+  useEffect(() => {
+    void loadAll();
+  }, []);
+
+  async function handleSaveProvider(provider: string) {
+    const apiKey = keyDrafts[provider]?.trim() || undefined;
+    const baseUrl = urlDrafts[provider]?.trim() || null;
+    const updated = await apiClient.updateProvider(provider, {
+      api_key: apiKey,
+      base_url: baseUrl,
+    });
+    setProviders((prev) => prev.map((p) => (p.provider === provider ? updated : p)));
+    setKeyDrafts((prev) => ({ ...prev, [provider]: "" }));
+    setStatusMsg(`Saved settings for ${provider}.`);
+    await fetchModels();
+  }
+
+  async function handleDeleteProvider(provider: string) {
+    await apiClient.deleteProvider(provider);
+    await loadAll();
+    await fetchModels();
+    setStatusMsg(`Cleared stored credentials for ${provider}.`);
+  }
+
+  async function handleTestProvider(provider: string) {
+    setTesting((prev) => ({ ...prev, [provider]: true }));
+    try {
+      const res = await apiClient.testProvider(provider);
+      setTestResults((prev) => ({ ...prev, [provider]: { ok: res.ok, error: res.error } }));
+    } finally {
+      setTesting((prev) => ({ ...prev, [provider]: false }));
+    }
+  }
+
+  async function handleRoleChange(roleName: string, defaultModel: string) {
+    const updatedRoles = {
+      ...roles,
+      [roleName]: {
+        default: defaultModel,
+        fallbacks: roles[roleName]?.fallbacks ?? [],
+      },
+    };
+    const saved = await apiClient.updateModelRoles({ roles: updatedRoles });
+    setRoles(saved.roles);
+    setStatusMsg(`Updated default model for role '${roleName}'.`);
+  }
+
+  return (
+    <main className="flex-1 overflow-y-auto p-6">
+      <div className="mx-auto max-w-4xl space-y-8">
+        <div>
+          <h1 className="text-xl font-semibold">Settings</h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            Configure LLM provider API keys (stored Fernet-encrypted) and default model roles.
+          </p>
+        </div>
+
+        {statusMsg && (
+          <div className="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm text-indigo-800 dark:border-indigo-900/60 dark:bg-indigo-950/60 dark:text-indigo-200">
+            {statusMsg}
+          </div>
+        )}
+
+        <section aria-labelledby="roles-heading" className="space-y-4">
+          <h2 id="roles-heading" className="text-base font-semibold">
+            Model Roles
+          </h2>
+          <div className="grid gap-4 sm:grid-cols-3">
+            {Object.entries(roles).map(([roleName, cfg]) => (
+              <div
+                key={roleName}
+                className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-900"
+              >
+                <label
+                  htmlFor={`role-${roleName}`}
+                  className="block text-sm font-medium capitalize"
+                >
+                  {roleName}
+                </label>
+                <select
+                  id={`role-${roleName}`}
+                  value={cfg.default ?? ""}
+                  onChange={(e) => void handleRoleChange(roleName, e.target.value)}
+                  className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-700 dark:bg-slate-950"
+                >
+                  {models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.display_name} ({m.provider})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section aria-labelledby="providers-heading" className="space-y-4">
+          <h2 id="providers-heading" className="text-base font-semibold">
+            Providers
+          </h2>
+          <div className="grid gap-4 md:grid-cols-2">
+            {providers.map((p) => {
+              const test = testResults[p.provider];
+              return (
+                <div
+                  key={p.provider}
+                  className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <KeyRound className="h-4 w-4 text-indigo-500" />
+                      <h3 className="font-medium">{p.display_name}</h3>
+                    </div>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                        p.configured
+                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                          : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                      }`}
+                    >
+                      {p.configured ? `Configured (${p.source})` : "Not configured"}
+                    </span>
+                  </div>
+
+                  {p.masked_key && (
+                    <p className="mt-1 text-xs text-slate-500">Key: {p.masked_key}</p>
+                  )}
+
+                  <div className="mt-3 space-y-2.5">
+                    {p.requires_api_key && (
+                      <div>
+                        <label
+                          htmlFor={`key-${p.provider}`}
+                          className="block text-xs font-medium text-slate-600 dark:text-slate-400"
+                        >
+                          API Key (write-only)
+                        </label>
+                        <input
+                          id={`key-${p.provider}`}
+                          type="password"
+                          value={keyDrafts[p.provider] ?? ""}
+                          onChange={(e) =>
+                            setKeyDrafts((prev) => ({ ...prev, [p.provider]: e.target.value }))
+                          }
+                          placeholder="Enter new API key..."
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-700 dark:bg-slate-950"
+                        />
+                      </div>
+                    )}
+                    <div>
+                      <label
+                        htmlFor={`url-${p.provider}`}
+                        className="block text-xs font-medium text-slate-600 dark:text-slate-400"
+                      >
+                        Base URL (optional)
+                      </label>
+                      <input
+                        id={`url-${p.provider}`}
+                        type="url"
+                        value={urlDrafts[p.provider] ?? ""}
+                        onChange={(e) =>
+                          setUrlDrafts((prev) => ({ ...prev, [p.provider]: e.target.value }))
+                        }
+                        placeholder="https://..."
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-700 dark:bg-slate-950"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveProvider(p.provider)}
+                      className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleTestProvider(p.provider)}
+                      disabled={testing[p.provider]}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                    >
+                      {testing[p.provider] && <Loader2 className="h-3 w-3 animate-spin" />}
+                      Test connection
+                    </button>
+                    {p.source === "db" && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteProvider(p.provider)}
+                        aria-label={`Delete ${p.provider} key`}
+                        className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/50 dark:hover:text-red-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {test && (
+                    <div
+                      className={`mt-2 flex items-center gap-1.5 text-xs ${
+                        test.ok
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-red-600 dark:text-red-400"
+                      }`}
+                    >
+                      {test.ok ? (
+                        <>
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>Connection OK</span>
+                        </>
+                      ) : (
+                        <>
+                          <XCircle className="h-3.5 w-3.5" />
+                          <span>{test.error ?? "Connection failed"}</span>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}

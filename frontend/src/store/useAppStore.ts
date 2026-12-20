@@ -1,24 +1,35 @@
 import { create } from "zustand";
 import { apiClient, ApiError } from "../api/client";
-import type { Message, Project, ProjectCreate } from "../api/types";
+import type { Message, ModelInfo, Project, ProjectCreate, StreamUsage } from "../api/types";
 
 interface AppState {
   projects: Project[];
   activeProjectId: string | null;
   messagesByProject: Record<string, Message[]>;
+  models: ModelInfo[];
+  selectedModel: string;
   loadingProjects: boolean;
   loadingMessages: boolean;
+  streaming: boolean;
+  streamingText: string;
+  streamingUsage: StreamUsage | null;
+  streamError: string | null;
+  lastFailedPrompt: string | null;
+  abortController: AbortController | null;
   error: string | null;
   theme: "light" | "dark";
 
   toggleTheme: () => void;
   clearError: () => void;
+  setSelectedModel: (modelId: string) => void;
+  fetchModels: () => Promise<void>;
   fetchProjects: () => Promise<void>;
   selectProject: (projectId: string) => Promise<void>;
   createProject: (payload: ProjectCreate) => Promise<Project>;
   deleteProject: (projectId: string) => Promise<void>;
   fetchMessages: (projectId: string) => Promise<void>;
-  sendMessage: (projectId: string, content: string) => Promise<void>;
+  startChatStream: (projectId: string, content: string) => Promise<void>;
+  stopChatStream: () => void;
 }
 
 function getInitialTheme(): "light" | "dark" {
@@ -47,8 +58,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   projects: [],
   activeProjectId: null,
   messagesByProject: {},
+  models: [],
+  selectedModel: "fake/fake-coding",
   loadingProjects: false,
   loadingMessages: false,
+  streaming: false,
+  streamingText: "",
+  streamingUsage: null,
+  streamError: null,
+  lastFailedPrompt: null,
+  abortController: null,
   error: null,
   theme: initialTheme,
 
@@ -58,7 +77,25 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ theme: next });
   },
 
-  clearError: () => set({ error: null }),
+  clearError: () => set({ error: null, streamError: null }),
+
+  setSelectedModel: (modelId: string) => set({ selectedModel: modelId }),
+
+  fetchModels: async () => {
+    try {
+      const models = await apiClient.listModels();
+      set((state) => {
+        const currentExists = models.some((m) => m.id === state.selectedModel);
+        const firstAvailable = models.find((m) => m.available)?.id ?? models[0]?.id;
+        return {
+          models,
+          selectedModel: currentExists ? state.selectedModel : (firstAvailable ?? "fake/fake-coding"),
+        };
+      });
+    } catch (err) {
+      set({ error: formatError(err) });
+    }
+  },
 
   fetchProjects: async () => {
     set({ loadingProjects: true, error: null });
@@ -79,7 +116,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   selectProject: async (projectId: string) => {
-    set({ activeProjectId: projectId, error: null });
+    set({ activeProjectId: projectId, error: null, streamError: null });
     await get().fetchMessages(projectId);
   },
 
@@ -133,21 +170,67 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  sendMessage: async (projectId: string, content: string) => {
-    set({ error: null });
+  startChatStream: async (projectId: string, content: string) => {
+    const controller = new AbortController();
+    const optimisticUserMsg: Message = {
+      id: `temp-${Date.now()}`,
+      project_id: projectId,
+      role: "user",
+      content,
+      model: null,
+      is_partial: false,
+      input_tokens: null,
+      output_tokens: null,
+      cost_usd: null,
+      created_at: new Date().toISOString(),
+    };
+
+    set((state) => ({
+      streaming: true,
+      streamingText: "",
+      streamingUsage: null,
+      streamError: null,
+      lastFailedPrompt: null,
+      abortController: controller,
+      messagesByProject: {
+        ...state.messagesByProject,
+        [projectId]: [...(state.messagesByProject[projectId] ?? []), optimisticUserMsg],
+      },
+    }));
+
     try {
-      const created = await apiClient.createMessage(projectId, {
-        role: "user",
-        content,
-      });
-      set((state) => ({
-        messagesByProject: {
-          ...state.messagesByProject,
-          [projectId]: [...(state.messagesByProject[projectId] ?? []), created],
+      await apiClient.streamChat(
+        projectId,
+        { content, model: get().selectedModel },
+        {
+          onDelta: (delta) =>
+            set((state) => ({ streamingText: state.streamingText + delta })),
+          onUsage: (usage) => set({ streamingUsage: usage }),
+          onError: (err) => set({ streamError: err.message, lastFailedPrompt: content }),
+          onDone: () => {},
         },
-      }));
+        controller.signal,
+      );
+      await get().fetchMessages(projectId);
     } catch (err) {
-      set({ error: formatError(err) });
+      if ((err as Error).name !== "AbortError") {
+        set({ streamError: formatError(err), lastFailedPrompt: content });
+      }
+      await get().fetchMessages(projectId);
+    } finally {
+      set({
+        streaming: false,
+        streamingText: "",
+        streamingUsage: null,
+        abortController: null,
+      });
+    }
+  },
+
+  stopChatStream: () => {
+    const controller = get().abortController;
+    if (controller) {
+      controller.abort();
     }
   },
 }));
