@@ -26,6 +26,8 @@ def test_settings(tmp_path: Path) -> Settings:
         secret_key_file=data_dir / "secret.key",
         cors_origins=["http://localhost:5173"],
         log_level="WARNING",
+        sandbox_backend="fake",
+        event_coalesce_ms=0,
     )
 
 

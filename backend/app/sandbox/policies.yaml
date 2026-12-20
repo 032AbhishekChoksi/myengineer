@@ -1,0 +1,69 @@
+# Defense-in-depth command execution policy for run_command.
+# The Docker sandbox remains the primary security boundary.
+# Decisions: deny | require_approval | allow
+
+deny_patterns:
+  - id: fork_bomb
+    pattern: ':\(\)\s*\{.*:\s*\|\s*:.*\}'
+    reason: "Fork bomb detected"
+
+  - id: rm_root_or_broad
+    pattern: '\brm\s+[^\n;|&]*-[^\n;|&]*r[^\n;|&]*(?:\s+/|\s+/\*|\s+\.\.(?:/|\s|$)|\s+~(?:/|\s|$)|\s+\$HOME(?:/|\s|$))'
+    reason: "Recursive delete targeting root, parent, or home directory is denied"
+
+  - id: rm_rf_slash
+    pattern: '\brm\s+-[a-zA-Z]*[rf][a-zA-Z]*\s+/(?:\s|$|\*)'
+    reason: "Recursive delete targeting '/' is denied"
+
+  - id: curl_or_wget_pipe_shell
+    pattern: '\b(?:curl|wget)\b[^\n|]*\|\s*(?:ba)?sh\b'
+    reason: "Piping remote download directly to shell is denied"
+
+  - id: privilege_escalation
+    pattern: '\b(?:sudo|su|doas|pkexec)\b'
+    reason: "Privilege escalation commands are denied"
+
+  - id: disk_or_fs_destructive
+    pattern: '\b(?:mkfs(?:\.[a-z0-9]+)?\b|fdisk\b|parted\b|dd\s+if=|wipefs\b|mount\b|umount\b)'
+    reason: "Block device / filesystem administration commands are denied"
+
+  - id: docker_socket_or_cli
+    pattern: '\b(?:docker|podman|nerdctl|kubectl)\b|/var/run/docker\.sock'
+    reason: "Container/orchestrator escapes are denied"
+
+  - id: outside_workspace_write
+    pattern: '(?:>|>>|\btee\s+|\bcp\s+[^\n]*\s+|\bmv\s+[^\n]*\s+)/(?!workspace\b|tmp\b|dev/null\b)[a-zA-Z0-9_./-]+'
+    reason: "Writing to host/system paths outside /workspace or /tmp is denied"
+
+  - id: sensitive_host_files
+    pattern: '/etc/(?:shadow|passwd|sudoers)|/proc/sysrq-trigger|/sys/kernel'
+    reason: "Accessing sensitive system files is denied"
+
+  - id: reverse_shell
+    pattern: '\b(?:nc|ncat|netcat)\s+[^\n]*-e\b|/dev/tcp/'
+    reason: "Reverse shell pattern is denied"
+
+require_approval_patterns:
+  - id: recursive_chmod_chown
+    pattern: '\b(?:chmod|chown)\s+[^\n]*-[a-zA-Z]*R\b'
+    reason: "Recursive permission/ownership change requires approval"
+
+  - id: git_push_or_force
+    pattern: '\bgit\s+(?:push|remote\s+add)\b'
+    reason: "Pushing or adding git remotes requires approval"
+
+  - id: package_publish
+    pattern: '\b(?:npm\s+publish|yarn\s+publish|pnpm\s+publish|twine\s+upload|poetry\s+publish|uv\s+publish|cargo\s+publish|gem\s+push)\b'
+    reason: "Publishing packages requires approval"
+
+  - id: rm_recursive
+    pattern: '\brm\s+[^\n]*-[a-zA-Z]*r'
+    reason: "Recursive deletion requires approval"
+
+  - id: network_download
+    pattern: '\b(?:curl|wget)\b'
+    reason: "Network download command requires approval"
+
+  - id: dynamic_shell_eval
+    pattern: '\b(?:eval|exec)\s+["''\$]'
+    reason: "Dynamic shell evaluation requires approval"

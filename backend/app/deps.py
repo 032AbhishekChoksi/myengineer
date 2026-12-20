@@ -8,13 +8,17 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
+from app.core.events import EventBus
+from app.core.task_manager import TaskManager
 from app.llm.base import LLMProvider
 from app.llm.gateway import LLMGateway
 from app.llm.registry import ModelRegistry
 from app.llm.usage import UsageService
+from app.sandbox.manager import SandboxManager
 from app.services.credential_service import CredentialService
 from app.services.message_service import MessageService
 from app.services.project_service import ProjectService
+from app.tools.registry import ToolRegistry
 
 
 def get_settings(request: Request) -> Settings:
@@ -81,3 +85,23 @@ def get_llm_gateway(
         usage_service=usage_service,
         provider_overrides=overrides,
     )
+
+
+def get_event_bus(request: Request) -> EventBus:
+    """Return the EventBus stored on app state."""
+    return request.app.state.event_bus  # type: ignore[no-any-return]
+
+
+def get_sandbox_manager(request: Request) -> SandboxManager:
+    """Return the SandboxManager stored on app state."""
+    return request.app.state.sandbox_manager  # type: ignore[no-any-return]
+
+
+def get_tool_registry(request: Request) -> ToolRegistry:
+    """Return the ToolRegistry stored on app state."""
+    return request.app.state.tool_registry  # type: ignore[no-any-return]
+
+
+def get_task_manager(request: Request) -> TaskManager:
+    """Return the TaskManager stored on app state."""
+    return request.app.state.task_manager  # type: ignore[no-any-return]
