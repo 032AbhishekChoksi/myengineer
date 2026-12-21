@@ -119,8 +119,7 @@ def _swebench_fixture_cases(suite_name: str) -> list[Case]:
             goal="Fix off-by-one error in add()",
             metadata={
                 "gold_patch": (
-                    "--- a/calc.py\n+++ b/calc.py\n"
-                    "@@ -1 +1 @@\n-return a + b + 1\n+return a + b\n"
+                    "--- a/calc.py\n+++ b/calc.py\n@@ -1 +1 @@\n-return a + b + 1\n+return a + b\n"
                 )
             },
         )

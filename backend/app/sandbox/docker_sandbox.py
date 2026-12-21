@@ -90,7 +90,7 @@ class DockerSandbox:
             "security_opt": security_opts,
             "read_only": True,
             "tmpfs": {
-                "/tmp": "rw,nosuid,noexec,size=256m",  # noqa: S108
+                "/tmp": "rw,nosuid,noexec,size=256m",  # noqa: S108  # nosec B108
                 "/home/agent": "rw,nosuid,size=256m",
             },
             "pids_limit": self._pids_limit,
@@ -162,7 +162,7 @@ class DockerSandbox:
         container = await anyio.to_thread.run_sync(self._ensure_container_sync)
         container_cwd = to_container_path(self.workspace_root, cwd)
         token = uuid.uuid4().hex[:12]
-        pgid_file = f"/tmp/.pgid_{token}"  # noqa: S108
+        pgid_file = f"/tmp/.pgid_{token}"  # noqa: S108  # nosec B108
         wrapped = (
             f"echo $$ > {shlex.quote(pgid_file)}; trap 'rm -f {shlex.quote(pgid_file)}' EXIT; {cmd}"
         )

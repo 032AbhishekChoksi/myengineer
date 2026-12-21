@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import pickle
+import shutil
 import subprocess
 import uuid
 from pathlib import Path
@@ -52,19 +53,22 @@ def test_credential_lease_refuses_serialization() -> None:
     assert lease.get_secret_for_host_call() == canary
 
 
+def _git(cwd: Path, *args: str) -> str:
+    git_exe = shutil.which("git") or "git"
+    return subprocess.check_output([git_exe, *args], cwd=cwd, text=True)  # noqa: S603
+
+
 def test_shadow_git_preserves_user_branch_history(tmp_path: Path) -> None:
     ws = tmp_path / "repo"
     ws.mkdir()
-    subprocess.run(["git", "init"], cwd=ws, check=True, capture_output=True)
-    subprocess.run(["git", "config", "user.name", "Dev"], cwd=ws, check=True, capture_output=True)
-    subprocess.run(
-        ["git", "config", "user.email", "d@e.com"], cwd=ws, check=True, capture_output=True
-    )
+    _git(ws, "init")
+    _git(ws, "config", "user.name", "Dev")
+    _git(ws, "config", "user.email", "d@e.com")
     (ws / "app.py").write_text("x = 1\n", encoding="utf-8")
-    subprocess.run(["git", "add", "."], cwd=ws, check=True, capture_output=True)
-    subprocess.run(["git", "commit", "-m", "initial"], cwd=ws, check=True, capture_output=True)
+    _git(ws, "add", ".")
+    _git(ws, "commit", "-m", "initial")
 
-    user_log_before = subprocess.check_output(["git", "log", "--oneline"], cwd=ws, text=True)
+    user_log_before = _git(ws, "log", "--oneline")
 
     shadow = ShadowSnapshotManager(ws, tmp_path / "shadow.git")
     (ws / "app.py").write_text("x = 2\n", encoding="utf-8")
@@ -74,7 +78,7 @@ def test_shadow_git_preserves_user_branch_history(tmp_path: Path) -> None:
     sha2 = shadow.commit_snapshot(2, "edit app again")
     assert sha2 is not None and sha2 != sha1
 
-    user_log_after = subprocess.check_output(["git", "log", "--oneline"], cwd=ws, text=True)
+    user_log_after = _git(ws, "log", "--oneline")
     assert user_log_before == user_log_after
 
 

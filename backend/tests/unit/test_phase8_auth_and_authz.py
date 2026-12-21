@@ -195,7 +195,7 @@ async def test_session_csrf_api_token_and_ws_ticket_flows(tmp_path: Path) -> Non
         await conn.run_sync(SQLModel.metadata.create_all)
     sf = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
-    settings = Settings(
+    Settings(
         app_env="test",
         app_mode="server",
         data_dir=tmp_path,

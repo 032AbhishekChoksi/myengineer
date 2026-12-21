@@ -5,11 +5,9 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import uuid
 from pathlib import Path
 
 import httpx
-import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlmodel import SQLModel
@@ -18,7 +16,7 @@ from app.config import Settings
 from app.db.models import NotificationChannel, utcnow
 from app.integrations.github import GitHubClient, distill_issue_to_brief
 from app.main import create_app
-from app.notifications.service import NotificationService, sign_webhook_payload
+from app.notifications.service import NotificationService
 from app.research.fetch.fetcher import SafeFetcher
 
 

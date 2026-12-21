@@ -286,7 +286,7 @@ class IndexStore:
             return {}
         placeholders = ",".join("?" for _ in chunk_ids)
         sql = (
-            "SELECT id, file, start_line, end_line, text, token_count, symbol_id "  # noqa: S608
+            "SELECT id, file, start_line, end_line, text, token_count, symbol_id "  # noqa: S608  # nosec B608
             f"FROM chunks WHERE id IN ({placeholders})"
         )
         rows = self._conn.execute(sql, chunk_ids).fetchall()

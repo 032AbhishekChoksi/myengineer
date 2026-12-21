@@ -1,7 +1,8 @@
-"""Phase 10 tests: stats, replay cache, integrity checks, harness validation, crash-resume, safety."""
+"""Phase 10 tests: stats, replay cache, integrity, harness validation, crash-resume, safety."""
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -104,23 +105,29 @@ def test_integrity_check_and_prompt_lint(tmp_path: Path) -> None:
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    gold = "--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n-old\n+this_is_a_very_specific_gold_patch_line_12345()\n"
+    gold = (
+        "--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n-old\n"
+        "+this_is_a_very_specific_gold_patch_line_12345()\n"
+    )
     (ws / "x.py").write_text("this_is_a_very_specific_gold_patch_line_12345()\n", encoding="utf-8")
     rep = check_workspace_leakage(ws, gold_patch=gold)
     assert not rep.ok
 
 
+def _git(cwd: Path, *args: str) -> str:
+    git_exe = shutil.which("git") or "git"
+    return subprocess.check_output([git_exe, *args], cwd=cwd, text=True)  # noqa: S603
+
+
 def test_validate_harness_on_git_fixture(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
-    subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
-    subprocess.run(["git", "config", "user.name", "T"], cwd=repo, check=True, capture_output=True)
-    subprocess.run(
-        ["git", "config", "user.email", "t@e.com"], cwd=repo, check=True, capture_output=True
-    )
+    _git(repo, "init")
+    _git(repo, "config", "user.name", "T")
+    _git(repo, "config", "user.email", "t@e.com")
     (repo / "calc.py").write_text("def add(a, b):\n    return a + b + 1\n", encoding="utf-8")
-    subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
-    subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "init")
 
     gold_patch = (
         "diff --git a/calc.py b/calc.py\n"
