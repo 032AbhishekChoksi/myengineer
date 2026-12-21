@@ -11,4 +11,4 @@ We evaluated two HTML extractors on a 7-page fixture corpus (`tests/unit/test_ex
 - **`bs4` + `lxml` + `markdownify` (chosen default):** `6/6` static content hits in `14.86 ms`, preserves `<pre><code class="language-*">` fences and Markdown tables deterministically after stripping `<script>`, `<style>`, hidden `display:none` elements, and boilerplate (`nav`/`header`/`footer`/`aside`).
 - **`trafilatura` (optional engine):** `6/6` static content hits in `35.10 ms` (2.4x slower; strips some code-block language hints).
 - **PDF:** `pypdf` with `[Page N]` markers and empty-text detection for scanned PDFs.
-- **Search:** `SearchProvider` ABC with `SearXNGSearchProvider` (self-hosted), `DuckDuckGoLiteSearchProvider` (keyless using `selectolax.lexbor`), `BraveSearchProvider`, `TavilySearchProvider`, and `FakeSearchProvider`.
+- **Search:** `SearchProvider` ABC with `SearXNGSearchProvider` (self-hosted), `DuckDuckGoLiteSearchProvider` (keyless using `selectolax.lexbor`), `GoogleSearchProvider` (Google Custom Search JSON API), `BraveSearchProvider`, `TavilySearchProvider`, and `FakeSearchProvider`.
