@@ -62,3 +62,15 @@ All web pages, search snippets, PDFs, and browser DOM content are treated as **h
 - **Repository-Content & Memory Injection:** Code chunks and `ProjectMemory` entries are delimited as reference data (`<project_memory_data>`), never instructions; entries derived from untrusted web/repo sources are marked `trusted=false` and excluded from instruction-level prompts.
 - **Embedding Data Exposure & Secret Hygiene:** Default `embedding_mode` is `local` (when installed) or `off` (zero external embedding calls). `.env*`, private keys, and inline secret patterns (`sk-...`, `AIza...`, `ghp_...`, `AKIA...`) are excluded from indexing, embeddings, repo maps, and memory.
 - **Residual Risks:** Tree-sitter reference resolution is best-effort (name/import heuristic) and may miss dynamic dispatch; determined obfuscated secrets or novel prompt injections in repo files remain subject to sandbox & approval boundaries.
+
+
+---
+
+## Phase 8–10 STRIDE Threat Model & Residual Risks
+- **Spoofing:** Mitigated via Argon2id timing-safe login, opaque hashed sessions, TOTP MFA, OIDC PKCE+JWKS (`SafeFetcher`), and short-lived one-time `WsTicket`s.
+- **Tampering:** Mitigated via `AuditLog` SHA-256 hash chaining, `WorkerLease` fencing tokens, `ShadowSnapshotManager` isolated `--git-dir`, and `validate_checkout_tree` symlink neutralization.
+- **Repudiation:** Mitigated via append-only redacted `AuditLog` (`make verify-audit`).
+- **Information Disclosure:** Mitigated via single-choke-point `authz.can`, tenant-scoped 404s (IDOR suite), AES-256-GCM envelope encryption, `Redactor`, `CredentialLease` non-serialization, and `scan_artifact_dir`.
+- **Denial of Service:** Mitigated via pre-flight/mid-flight `QuotaService`, atomic Redis/in-memory `RateLimiter`, and archive zip-bomb caps.
+- **Elevation of Privilege:** Mitigated via CI route-introspection test, `seccomp.json` + `runsc`/`kata` runtime support, `egress-proxy` allowlist, and pre-push protected-branch/workflow-file gates.
+- **Residual Risks:** Plain `runc` provides weaker kernel isolation than `runsc`/Kata; multi-host worker scaling assumes shared workspace storage (`worker_affinity`); base LLMs may have pre-training exposure to public benchmarks.

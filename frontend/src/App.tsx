@@ -20,6 +20,9 @@ const SecurityPage = lazy(() =>
 const AdminPage = lazy(() =>
   import("./pages/AdminPage").then((m) => ({ default: m.AdminPage }))
 );
+const EvalsPage = lazy(() =>
+  import("./pages/EvalsPage").then((m) => ({ default: m.EvalsPage }))
+);
 
 function WorkspaceShell() {
   const { error, clearError, fetchProjects, fetchModels } = useAppStore();
@@ -68,6 +71,7 @@ function WorkspaceShell() {
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/security" element={<SecurityPage />} />
             <Route path="/admin" element={<AdminPage />} />
+            <Route path="/evals" element={<EvalsPage />} />
             <Route path="/usage" element={<UsagePage />} />
             <Route path="*" element={<WorkspaceView />} />
           </Routes>
