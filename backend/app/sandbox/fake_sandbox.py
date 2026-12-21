@@ -102,7 +102,9 @@ class FakeSandbox:
         resolved_cwd.mkdir(parents=True, exist_ok=True)
         started_at = time.perf_counter()
 
-        creationflags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+        creationflags: int = (
+            getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if sys.platform == "win32" else 0
+        )
         proc = await asyncio.create_subprocess_shell(
             cmd,
             cwd=str(resolved_cwd),
