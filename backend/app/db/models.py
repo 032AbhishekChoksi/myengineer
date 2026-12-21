@@ -1269,3 +1269,230 @@ class IdempotencyKey(SQLModel, table=True):
     expires_at: datetime = Field(
         sa_column=Column(DateTime(timezone=True), nullable=False, index=True),
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase 9: Integrations, Git, Deployments, Reports, Notifications
+# ---------------------------------------------------------------------------
+
+
+class Connection(SQLModel, table=True):
+    """Encrypted external provider connection (GitHub, Netlify, Vercel)."""
+
+    __tablename__ = "connections"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    org_id: uuid.UUID | None = Field(default=None, index=True)
+    user_id: uuid.UUID | None = Field(default=None, index=True)
+    provider: str = Field(max_length=64, index=True)
+    scopes_json: list[str] = Field(
+        default_factory=list,
+        sa_column=Column(JSON, nullable=False, default=list),
+    )
+    encrypted_credentials: str = Field(sa_column=Column(Text, nullable=False))
+    key_id: str = Field(max_length=128)
+    status: str = Field(default="active", max_length=32)  # active | revoked | expired
+    expires_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+    )
+    metadata_json: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, default=dict),
+    )
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    updated_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class RepoLink(SQLModel, table=True):
+    """Links a project workspace to an imported GitHub repository."""
+
+    __tablename__ = "repo_links"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    project_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    )
+    connection_id: uuid.UUID | None = Field(default=None)
+    repo_full_name: str = Field(max_length=255)
+    default_branch: str = Field(default="main", max_length=128)
+    base_commit_sha: str = Field(default="", max_length=64)
+    clone_url: str = Field(max_length=512)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class GitBranchRecord(SQLModel, table=True):
+    """Tracks agent-created git branches."""
+
+    __tablename__ = "git_branch_records"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    project_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    )
+    task_id: uuid.UUID | None = Field(default=None)
+    branch_name: str = Field(max_length=255)
+    base_branch: str = Field(max_length=128)
+    pushed: bool = Field(default=False)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class PullRequestRecord(SQLModel, table=True):
+    """Tracks pull requests opened from tasks."""
+
+    __tablename__ = "pull_request_records"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    project_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    )
+    task_id: uuid.UUID | None = Field(default=None)
+    number: int = Field(default=0)
+    url: str = Field(max_length=512)
+    title: str = Field(max_length=255)
+    state: str = Field(default="open", max_length=32)
+    head_branch: str = Field(max_length=255)
+    base_branch: str = Field(max_length=128)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class Deployment(SQLModel, table=True):
+    """Deployment record (preview/production) for a project."""
+
+    __tablename__ = "deployments"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    project_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    )
+    provider: str = Field(max_length=64)
+    target: str = Field(default="preview", max_length=32)
+    url: str = Field(default="", max_length=512)
+    status: str = Field(default="pending", max_length=32)
+    artifact_hash: str = Field(default="", max_length=128)
+    file_count: int = Field(default=0)
+    size_bytes: int = Field(default=0)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class Report(SQLModel, table=True):
+    """Generated project/task report metadata."""
+
+    __tablename__ = "reports"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    project_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    )
+    task_id: uuid.UUID | None = Field(default=None)
+    format: str = Field(max_length=16)
+    title: str = Field(max_length=255)
+    content_hash: str = Field(max_length=128)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class NotificationChannel(SQLModel, table=True):
+    """Configured notification channel (in_app, email, webhook)."""
+
+    __tablename__ = "notification_channels"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    org_id: uuid.UUID | None = Field(default=None, index=True)
+    user_id: uuid.UUID | None = Field(default=None, index=True)
+    kind: str = Field(max_length=32)
+    target: str = Field(max_length=512)
+    secret_encrypted: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    events_json: list[str] = Field(
+        default_factory=list,
+        sa_column=Column(JSON, nullable=False, default=list),
+    )
+    enabled: bool = Field(default=True)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class NotificationDelivery(SQLModel, table=True):
+    """Outbound notification delivery attempt and dead-letter state."""
+
+    __tablename__ = "notification_deliveries"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    channel_id: uuid.UUID = Field(
+        sa_column=Column(
+            ForeignKey("notification_channels.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
+    event_type: str = Field(max_length=64)
+    payload_json: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, default=dict),
+    )
+    status: str = Field(default="pending", max_length=32)
+    attempts: int = Field(default=0)
+    last_error: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class InboundWebhookDelivery(SQLModel, table=True):
+    """Replay protection record for inbound GitHub webhooks."""
+
+    __tablename__ = "inbound_webhook_deliveries"
+
+    delivery_id: str = Field(max_length=128, primary_key=True)
+    provider: str = Field(max_length=64)
+    event_type: str = Field(max_length=64)
+    received_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class AutomationRule(SQLModel, table=True):
+    """Opt-in label-triggered issue automation rule."""
+
+    __tablename__ = "automation_rules"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    project_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    )
+    label: str = Field(max_length=64)
+    trigger_event: str = Field(default="issues.labeled", max_length=64)
+    require_approval_for_push: bool = Field(default=True)
+    allowed_authors_json: list[str] = Field(
+        default_factory=list,
+        sa_column=Column(JSON, nullable=False, default=list),
+    )
+    enabled: bool = Field(default=True)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )

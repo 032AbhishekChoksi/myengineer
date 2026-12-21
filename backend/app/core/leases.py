@@ -131,11 +131,7 @@ class LeaseManager:
         recovered: list[uuid.UUID] = []
         async with self._session_factory() as session:
             rows = (
-                (
-                    await session.execute(
-                        select(WorkerLease).where(WorkerLease.expires_at <= now)
-                    )
-                )
+                (await session.execute(select(WorkerLease).where(WorkerLease.expires_at <= now)))
                 .scalars()
                 .all()
             )

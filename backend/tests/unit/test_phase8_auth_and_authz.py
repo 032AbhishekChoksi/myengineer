@@ -42,6 +42,7 @@ _PUBLIC_ROUTES = {
     ("POST", "/api/auth/register"),
     ("POST", "/api/auth/login"),
     ("GET", "/api/auth/me"),
+    ("POST", "/api/integrations/github/webhook"),
     ("GET", "/openapi.json"),
     ("GET", "/docs"),
     ("GET", "/docs/oauth2-redirect"),
@@ -144,6 +145,7 @@ async def test_oidc_pkce_and_jwks_verification() -> None:
         oidc_client_id="myeng-web",
         oidc_jwks_url="https://idp.example.com/.well-known/jwks.json",
     )
+
     async def _fake_resolver(_host: str, _port: int) -> list[str]:
         return ["93.184.216.34"]
 

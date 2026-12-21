@@ -7,8 +7,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-_LUA_TOKEN_BUCKET = (
-    """
+_LUA_TOKEN_BUCKET = """
 local key = KEYS[1]
 local capacity = tonumber(ARGV[1])
 local refill_rate = tonumber(ARGV[2])
@@ -47,7 +46,6 @@ local ttl = math.max(60, math.ceil(capacity / math.max(refill_rate, 0.001)) * 2)
 redis.call("EXPIRE", key, ttl)
 return {allowed, tokens, retry_after}
 """  # noqa: S105
-)
 
 
 @dataclass(frozen=True)

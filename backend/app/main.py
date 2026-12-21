@@ -13,6 +13,7 @@ from app.api.auth import router as auth_router
 from app.api.context import router as context_router
 from app.api.files import router as files_router
 from app.api.health import router as health_router
+from app.api.integrations import router as integrations_router
 from app.api.llm import router as llm_router
 from app.api.messages import router as messages_router
 from app.api.plans import router as plans_router
@@ -133,6 +134,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(health_router)
     app.include_router(auth_router)
+    app.include_router(integrations_router)
     app.include_router(projects_router)
     app.include_router(messages_router)
     app.include_router(settings_router)

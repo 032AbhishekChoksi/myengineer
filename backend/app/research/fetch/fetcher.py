@@ -301,3 +301,59 @@ class SafeFetcher:
             f"Exceeded max redirects ({self._max_redirects})",
             code="too_many_redirects",
         )
+
+    async def request(
+        self,
+        method: str,
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        content: bytes | None = None,
+        json_body: object | None = None,
+    ) -> FetchedDocument:
+        """Execute an SSRF-guarded, IP-pinned HTTP request (for APIs & webhooks)."""
+        target = await validate_and_resolve_url(
+            url,
+            allowed_ports=self._allowed_ports,
+            resolver=self._resolver,
+        )
+        req_headers = {"User-Agent": self.user_agent, **(headers or {})}
+        self.network_requests_count += 1
+        if self._transport is not None:
+            async with httpx.AsyncClient(
+                timeout=self._timeout,
+                follow_redirects=False,
+                transport=self._transport,
+            ) as client:
+                resp = await client.request(
+                    method.upper(), target.url, headers=req_headers, content=content, json=json_body
+                )
+        else:
+            pinned_url, pin_headers, extensions = self._pin_url(target)
+            merged = {**req_headers, **pin_headers}
+            async with httpx.AsyncClient(
+                timeout=self._timeout,
+                follow_redirects=False,
+            ) as client:
+                resp = await client.request(
+                    method.upper(),
+                    pinned_url,
+                    headers=merged,
+                    content=content,
+                    json=json_body,
+                    extensions=extensions,
+                )
+
+        raw_ct = (
+            (resp.headers.get("content-type") or "application/json").split(";")[0].strip().lower()
+        )
+        data = resp.content[: self._max_bytes]
+        return FetchedDocument(
+            url=url,
+            final_url=url,
+            status=resp.status_code,
+            content_type=raw_ct,
+            data=data,
+            fetched_at=datetime.now(UTC),
+            content_hash=hashlib.sha256(data).hexdigest(),
+        )
