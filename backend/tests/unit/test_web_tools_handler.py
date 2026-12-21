@@ -207,6 +207,7 @@ async def test_web_tools_handler_search_open_read_and_budgets(
 async def test_commercial_search_providers_with_mock_transport() -> None:
     from app.research.search.providers import (
         BraveSearchProvider,
+        GoogleSearchProvider,
         SearXNGSearchProvider,
         TavilySearchProvider,
     )
@@ -266,6 +267,50 @@ async def test_commercial_search_providers_with_mock_transport() -> None:
     tavily = TavilySearchProvider(api_key="tavily-key", transport=tavily_t)
     assert len(await tavily.search("q", max_results=3)) == 1
     assert await tavily.health_check() is True
+
+    google_t = httpx.MockTransport(
+        lambda _r: httpx.Response(
+            200,
+            json={
+                "items": [
+                    {
+                        "title": "Google Result",
+                        "link": "https://example.org/google",
+                        "snippet": "Google CSE snippet",
+                    }
+                ]
+            },
+        )
+    )
+    google = GoogleSearchProvider(api_key="g-key", cse_id="cx-123", transport=google_t)
+    g_res = await google.search("q", max_results=3, recency="week", region="us")
+    assert len(g_res) == 1 and g_res[0].provider == "google"
+    assert await google.health_check() is True
+
+
+async def test_google_search_settings_api(client: AsyncClient) -> None:
+    r_put = await client.put(
+        "/api/settings/search",
+        json={
+            "provider": "google",
+            "google_api_key": "secret-g-key",
+            "google_cse_id": "cx-999",
+        },
+    )
+    assert r_put.status_code == 200
+    body = r_put.json()
+    assert body["provider"] == "google"
+    assert body["google_configured"] is True
+    assert body["google_api_key"] is None
+    assert body["google_cse_id"] == "cx-999"
+
+    # Saving again without google_api_key preserves the stored key
+    r_put2 = await client.put(
+        "/api/settings/search",
+        json={"provider": "google", "google_cse_id": "cx-999", "max_searches": 10},
+    )
+    assert r_put2.status_code == 200
+    assert r_put2.json()["google_configured"] is True
 
 
 async def test_browser_service_error_handling_and_disabled_handler(

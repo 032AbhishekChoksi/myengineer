@@ -19,6 +19,7 @@ from app.errors import NotFoundError
 from app.research.search.providers import (
     BraveSearchProvider,
     DuckDuckGoLiteSearchProvider,
+    GoogleSearchProvider,
     SearXNGSearchProvider,
     TavilySearchProvider,
 )
@@ -33,6 +34,8 @@ class SearchSettingsPayload(BaseModel):
     searxng_url: str = "http://localhost:8080"
     brave_api_key: str | None = None
     tavily_api_key: str | None = None
+    google_api_key: str | None = None
+    google_cse_id: str | None = None
     domain_allowlist: list[str] = Field(default_factory=list)
     domain_denylist: list[str] = Field(default_factory=list)
     max_searches: int = 8
@@ -175,8 +178,10 @@ async def get_search_settings(
     dumped = cfg.model_dump()
     dumped["brave_configured"] = bool(cfg.brave_api_key)
     dumped["tavily_configured"] = bool(cfg.tavily_api_key)
+    dumped["google_configured"] = bool(cfg.google_api_key and cfg.google_cse_id)
     dumped["brave_api_key"] = None
     dumped["tavily_api_key"] = None
+    dumped["google_api_key"] = None
     return dumped
 
 
@@ -196,6 +201,8 @@ async def update_search_settings(
         new_data["brave_api_key"] = existing["brave_api_key"]
     if not payload.tavily_api_key and existing.get("tavily_api_key"):
         new_data["tavily_api_key"] = existing["tavily_api_key"]
+    if not payload.google_api_key and existing.get("google_api_key"):
+        new_data["google_api_key"] = existing["google_api_key"]
 
     if row is None:
         row = AppSetting(key=_SEARCH_SETTINGS_KEY, value_json=new_data)
@@ -224,6 +231,11 @@ async def test_search_provider(
             ok = await BraveSearchProvider(api_key=cfg.brave_api_key or "").health_check()
         elif cfg.provider == "tavily":
             ok = await TavilySearchProvider(api_key=cfg.tavily_api_key or "").health_check()
+        elif cfg.provider == "google":
+            ok = await GoogleSearchProvider(
+                api_key=cfg.google_api_key or "",
+                cse_id=cfg.google_cse_id or "",
+            ).health_check()
         else:
             ok = await DuckDuckGoLiteSearchProvider().health_check()
         return {"provider": cfg.provider, "ok": ok, "error": None if ok else "Health check failed"}

@@ -301,8 +301,49 @@ class TaskManager:
                     web_handler = self._web_tools_handler
                     research_runner = self._research_runner
                     if web_handler is None:
+                        from app.db.models import AppSetting
+                        from app.research.search.base import SearchProvider
+                        from app.research.search.providers import (
+                            BraveSearchProvider,
+                            GoogleSearchProvider,
+                            SearXNGSearchProvider,
+                            TavilySearchProvider,
+                        )
+
+                        s_row = (
+                            await session.execute(
+                                select(AppSetting).where(AppSetting.key == "search_settings")
+                            )
+                        ).scalar_one_or_none()
+                        s_cfg = dict(s_row.value_json) if s_row else {}
+                        s_prov_name = str(s_cfg.get("provider", "duckduckgo"))
+                        primary_search: SearchProvider
+                        if (
+                            s_prov_name == "google"
+                            and s_cfg.get("google_api_key")
+                            and s_cfg.get("google_cse_id")
+                        ):
+                            primary_search = GoogleSearchProvider(
+                                api_key=str(s_cfg["google_api_key"]),
+                                cse_id=str(s_cfg["google_cse_id"]),
+                            )
+                        elif s_prov_name == "brave" and s_cfg.get("brave_api_key"):
+                            primary_search = BraveSearchProvider(
+                                api_key=str(s_cfg["brave_api_key"])
+                            )
+                        elif s_prov_name == "tavily" and s_cfg.get("tavily_api_key"):
+                            primary_search = TavilySearchProvider(
+                                api_key=str(s_cfg["tavily_api_key"])
+                            )
+                        elif s_prov_name == "searxng" and s_cfg.get("searxng_url"):
+                            primary_search = SearXNGSearchProvider(
+                                base_url=str(s_cfg["searxng_url"])
+                            )
+                        else:
+                            primary_search = DuckDuckGoLiteSearchProvider()
+
                         search_svc = SearchService(
-                            primary=DuckDuckGoLiteSearchProvider(),
+                            primary=primary_search,
                             session_factory=self._session_factory,
                         )
                         fetcher = SafeFetcher(session_factory=self._session_factory)

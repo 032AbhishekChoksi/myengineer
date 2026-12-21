@@ -17,6 +17,9 @@ export function SettingsPage() {
   const [testing, setTesting] = useState<Record<string, boolean>>({});
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [searchProvider, setSearchProvider] = useState("duckduckgo");
+  const [googleApiKey, setGoogleApiKey] = useState("");
+  const [googleCseId, setGoogleCseId] = useState("");
+  const [googleConfigured, setGoogleConfigured] = useState(false);
   const [browserEnabled, setBrowserEnabled] = useState(false);
   const [respectRobots, setRespectRobots] = useState(true);
   const [maxSearches, setMaxSearches] = useState("8");
@@ -48,6 +51,8 @@ export function SettingsPage() {
       .then((d: Record<string, unknown> | null) => {
         if (!d) return;
         if (typeof d.provider === "string") setSearchProvider(d.provider);
+        if (typeof d.google_cse_id === "string") setGoogleCseId(d.google_cse_id);
+        if (typeof d.google_configured === "boolean") setGoogleConfigured(d.google_configured);
         if (typeof d.browser_enabled === "boolean") setBrowserEnabled(d.browser_enabled);
         if (typeof d.respect_robots === "boolean") setRespectRobots(d.respect_robots);
         if (typeof d.max_searches === "number") setMaxSearches(String(d.max_searches));
@@ -290,6 +295,7 @@ export function SettingsPage() {
                   className="rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-700 dark:bg-slate-950"
                 >
                   <option value="duckduckgo">DuckDuckGo Lite (Keyless)</option>
+                  <option value="google">Google Custom Search</option>
                   <option value="searxng">SearXNG (Self-hosted)</option>
                   <option value="brave">Brave Search</option>
                   <option value="tavily">Tavily</option>
@@ -307,6 +313,47 @@ export function SettingsPage() {
                 />
               </label>
             </div>
+            {searchProvider === "google" && (
+              <div className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs dark:border-slate-800 dark:bg-slate-950/60 md:grid-cols-2">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="google-api-key" className="font-medium text-slate-600 dark:text-slate-400">
+                      Google API Key (write-only)
+                    </label>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                        googleConfigured
+                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                          : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                      }`}
+                    >
+                      {googleConfigured ? "Configured" : "Not configured"}
+                    </span>
+                  </div>
+                  <input
+                    id="google-api-key"
+                    type="password"
+                    value={googleApiKey}
+                    onChange={(e) => setGoogleApiKey(e.target.value)}
+                    placeholder={googleConfigured ? "Leave blank to keep existing key" : "AIza..."}
+                    className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-900"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="google-cse-id" className="block font-medium text-slate-600 dark:text-slate-400">
+                    Google Search Engine ID (CX)
+                  </label>
+                  <input
+                    id="google-cse-id"
+                    type="text"
+                    value={googleCseId}
+                    onChange={(e) => setGoogleCseId(e.target.value)}
+                    placeholder="e.g. 017576662512468239146:omuauf_lfve"
+                    className="mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-900"
+                  />
+                </div>
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-6 text-sm">
               <label className="flex items-center gap-2">
                 <input
@@ -334,11 +381,21 @@ export function SettingsPage() {
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
                       provider: searchProvider,
+                      google_api_key: googleApiKey.trim() || null,
+                      google_cse_id: googleCseId.trim() || null,
                       browser_enabled: browserEnabled,
                       respect_robots: respectRobots,
                       max_searches: Number.parseInt(maxSearches, 10) || 8,
                     }),
-                  }).then(() => setStatusMsg("Saved search & research settings."));
+                  })
+                    .then((r) => (r.ok ? r.json() : null))
+                    .then((saved: Record<string, unknown> | null) => {
+                      if (saved && typeof saved.google_configured === "boolean") {
+                        setGoogleConfigured(saved.google_configured);
+                      }
+                      setGoogleApiKey("");
+                      setStatusMsg("Saved search & research settings.");
+                    });
                 }}
                 className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500"
               >

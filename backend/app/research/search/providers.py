@@ -320,3 +320,81 @@ class TavilySearchProvider(SearchProvider):
             return True
         except Exception:
             return False
+
+
+class GoogleSearchProvider(SearchProvider):
+    """Google Custom Search JSON API adapter."""
+
+    name = "google"
+
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        cse_id: str,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._api_key = api_key
+        self._cse_id = cse_id
+        self._transport = transport
+
+    async def search(
+        self,
+        query: str,
+        *,
+        max_results: int = 10,
+        recency: Recency | None = None,
+        region: str | None = None,
+    ) -> list[SearchResult]:
+        if not self._api_key or not self._cse_id:
+            raise SearchProviderError(
+                "Google Custom Search requires both api_key and cse_id",
+                provider=self.name,
+            )
+        params: dict[str, Any] = {
+            "key": self._api_key,
+            "cx": self._cse_id,
+            "q": query,
+            "num": max(1, min(10, max_results)),
+        }
+        if recency:
+            date_map = {"day": "d1", "week": "w1", "month": "m1", "year": "y1"}
+            params["dateRestrict"] = date_map[recency]
+        if region:
+            params["gl"] = region
+
+        try:
+            async with httpx.AsyncClient(
+                base_url="https://www.googleapis.com",
+                timeout=10.0,
+                transport=self._transport,
+            ) as client:
+                resp = await client.get("/customsearch/v1", params=params)
+                resp.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SearchProviderError(str(exc), provider=self.name) from exc
+
+        data = resp.json()
+        items = data.get("items") or []
+        out: list[SearchResult] = []
+        for idx, item in enumerate(items[:max_results], 1):
+            url = item.get("link")
+            if not url:
+                continue
+            out.append(
+                SearchResult(
+                    title=str(item.get("title") or url),
+                    url=url,
+                    snippet=str(item.get("snippet") or ""),
+                    rank=idx,
+                    provider=self.name,
+                )
+            )
+        return out
+
+    async def health_check(self) -> bool:
+        try:
+            await self.search("test", max_results=1)
+            return True
+        except Exception:
+            return False
