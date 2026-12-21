@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.config import Settings
-from app.db.models import Project, utcnow
+from app.db.models import Project, ProjectMember, utcnow
 from app.errors import ConflictError, NotFoundError, PathTraversalError
 from app.schemas.project import ProjectCreate, ProjectResponse, ProjectUpdate
 
@@ -49,7 +49,13 @@ class ProjectService:
             raise PathTraversalError("Workspace path cannot be the workspaces root itself")
         return resolved
 
-    async def create_project(self, payload: ProjectCreate) -> ProjectResponse:
+    async def create_project(
+        self,
+        payload: ProjectCreate,
+        *,
+        org_id: uuid.UUID | None = None,
+        owner_user_id: uuid.UUID | None = None,
+    ) -> ProjectResponse:
         """Create a new project record and its isolated workspace directory."""
         existing = await self._session.execute(select(Project).where(Project.name == payload.name))
         if existing.scalar_one_or_none() is not None:
@@ -65,11 +71,21 @@ class ProjectService:
             name=payload.name,
             description=payload.description,
             workspace_path=str(workspace_dir),
+            org_id=org_id,
             settings_json=payload.settings_json,
             created_at=now,
             updated_at=now,
         )
         self._session.add(project)
+        if owner_user_id is not None:
+            self._session.add(
+                ProjectMember(
+                    project_id=project_id,
+                    user_id=owner_user_id,
+                    role="owner",
+                    created_at=now,
+                )
+            )
         try:
             await self._session.commit()
             await self._session.refresh(project)
@@ -81,11 +97,13 @@ class ProjectService:
 
         return _to_response(project)
 
-    async def list_projects(self) -> list[ProjectResponse]:
-        """List all projects ordered by creation time descending."""
-        result = await self._session.execute(
-            select(Project).order_by(Project.created_at.desc())  # type: ignore[attr-defined]
-        )
+    async def list_projects(self, *, org_id: uuid.UUID | None = None) -> list[ProjectResponse]:
+        """List all projects ordered by creation time descending, optionally scoped to org_id."""
+        stmt = select(Project)
+        if org_id is not None:
+            stmt = stmt.where(Project.org_id == org_id)
+        stmt = stmt.order_by(Project.created_at.desc())  # type: ignore[attr-defined]
+        result = await self._session.execute(stmt)
         projects = result.scalars().all()
         return [_to_response(p) for p in projects]
 

@@ -63,6 +63,9 @@ class Project(SQLModel, table=True):
     name: str = Field(max_length=120, unique=True, index=True)
     description: str = Field(default="", max_length=2000)
     workspace_path: str = Field(max_length=512)
+    org_id: uuid.UUID | None = Field(default=None, index=True)
+    worker_affinity: str | None = Field(default=None, max_length=128)
+    disabled: bool = Field(default=False)
     settings_json: dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column(JSON, nullable=False, default=dict),
@@ -111,6 +114,9 @@ class ProviderCredential(SQLModel, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     provider: str = Field(max_length=64, unique=True, index=True)
     encrypted_key: str = Field(sa_column=Column(Text, nullable=False))
+    key_id: str | None = Field(default=None, max_length=128)
+    org_id: uuid.UUID | None = Field(default=None, index=True)
+    user_id: uuid.UUID | None = Field(default=None, index=True)
     base_url: str | None = Field(default=None, max_length=512)
     created_at: datetime = Field(
         default_factory=utcnow,
@@ -223,6 +229,9 @@ class Task(SQLModel, table=True):
     )
     plan_version: int = Field(default=0)
     state: str = Field(default="queued", max_length=32, index=True)
+    org_id: uuid.UUID | None = Field(default=None, index=True)
+    created_by: uuid.UUID | None = Field(default=None, index=True)
+    fencing_token: int = Field(default=0)
     created_at: datetime = Field(
         default_factory=utcnow,
         sa_column=Column(DateTime(timezone=True), nullable=False, index=True),
@@ -309,6 +318,7 @@ class Approval(SQLModel, table=True):
         default=None,
         sa_column=Column(Text, nullable=True),
     )
+    resolved_by: uuid.UUID | None = Field(default=None, index=True)
     created_at: datetime = Field(
         default_factory=utcnow,
         sa_column=Column(DateTime(timezone=True), nullable=False),
@@ -855,4 +865,407 @@ class Pin(SQLModel, table=True):
     created_at: datetime = Field(
         default_factory=utcnow,
         sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Phase 8: Production Hardening Models (Auth, Tenancy, Secrets, Quotas, Audit)
+# ---------------------------------------------------------------------------
+
+
+class Organization(SQLModel, table=True):
+    """Multi-tenant organization boundary."""
+
+    __tablename__ = "organizations"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    name: str = Field(max_length=120)
+    slug: str = Field(max_length=120, unique=True, index=True)
+    disabled: bool = Field(default=False)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class User(SQLModel, table=True):
+    """Authenticated user account."""
+
+    __tablename__ = "users"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    email: str = Field(max_length=255, unique=True, index=True)
+    display_name: str = Field(default="", max_length=120)
+    password_hash: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    is_active: bool = Field(default=True)
+    is_superadmin: bool = Field(default=False)
+    mfa_enabled: bool = Field(default=False)
+    oidc_sub: str | None = Field(default=None, max_length=255, index=True)
+    oidc_issuer: str | None = Field(default=None, max_length=255)
+    failed_login_attempts: int = Field(default=0)
+    locked_until: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+    )
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    updated_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class Membership(SQLModel, table=True):
+    """User membership and role within an organization."""
+
+    __tablename__ = "memberships"
+    __table_args__ = (UniqueConstraint("org_id", "user_id", name="uq_memberships_org_user"),)
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    org_id: uuid.UUID = Field(
+        sa_column=Column(
+            ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+        )
+    )
+    user_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    )
+    role: str = Field(default="member", max_length=32)  # owner | admin | member | viewer
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class ProjectMember(SQLModel, table=True):
+    """Project-level role assignment."""
+
+    __tablename__ = "project_members"
+    __table_args__ = (
+        UniqueConstraint("project_id", "user_id", name="uq_project_members_proj_user"),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    project_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    )
+    user_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    )
+    role: str = Field(default="editor", max_length=32)  # owner | editor | viewer
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class Session(SQLModel, table=True):
+    """Server-side opaque session (only token_hash stored)."""
+
+    __tablename__ = "sessions"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    )
+    token_hash: str = Field(max_length=128, unique=True, index=True)
+    csrf_token_hash: str = Field(default="", max_length=128)
+    ip_address: str | None = Field(default=None, max_length=64)
+    user_agent: str | None = Field(default=None, max_length=512)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    last_seen_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    expires_at: datetime = Field(
+        sa_column=Column(DateTime(timezone=True), nullable=False, index=True),
+    )
+    revoked_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+    )
+
+
+class ApiToken(SQLModel, table=True):
+    """Scoped, prefixed, revocable API bearer token."""
+
+    __tablename__ = "api_tokens"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    )
+    org_id: uuid.UUID = Field(
+        sa_column=Column(
+            ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+        )
+    )
+    name: str = Field(max_length=120)
+    prefix: str = Field(max_length=24, index=True)
+    token_hash: str = Field(max_length=128, unique=True, index=True)
+    scopes_json: list[str] = Field(
+        default_factory=lambda: ["read"],
+        sa_column=Column(JSON, nullable=False, default=list),
+    )
+    expires_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+    )
+    last_used_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+    )
+    revoked_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+    )
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class MfaCredential(SQLModel, table=True):
+    """TOTP secret (encrypted) and hashed recovery codes per user."""
+
+    __tablename__ = "mfa_credentials"
+
+    user_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    )
+    secret_encrypted: str = Field(sa_column=Column(Text, nullable=False))
+    recovery_codes_json: list[str] = Field(
+        default_factory=list,
+        sa_column=Column(JSON, nullable=False, default=list),
+    )
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class WsTicket(SQLModel, table=True):
+    """Short-lived one-time WebSocket authentication ticket."""
+
+    __tablename__ = "ws_tickets"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    )
+    token_hash: str = Field(max_length=128, unique=True, index=True)
+    resource_type: str = Field(max_length=32)  # task | project
+    resource_id: uuid.UUID = Field(index=True)
+    expires_at: datetime = Field(
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    used_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+    )
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class Invite(SQLModel, table=True):
+    """Organization or project invitation."""
+
+    __tablename__ = "invites"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    org_id: uuid.UUID = Field(
+        sa_column=Column(
+            ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+        )
+    )
+    project_id: uuid.UUID | None = Field(
+        default=None,
+        sa_column=Column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True),
+    )
+    email: str = Field(max_length=255, index=True)
+    role: str = Field(default="member", max_length=32)
+    token_hash: str = Field(max_length=128, unique=True, index=True)
+    invited_by: uuid.UUID = Field(index=True)
+    expires_at: datetime = Field(
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    accepted_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+    )
+    revoked_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+    )
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class AuditLog(SQLModel, table=True):
+    """Append-only, hash-chained, redacted security and governance audit log."""
+
+    __tablename__ = "audit_logs"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    seq: int = Field(default=0, index=True)
+    org_id: uuid.UUID | None = Field(default=None, index=True)
+    actor_id: uuid.UUID | None = Field(default=None, index=True)
+    actor_type: str = Field(default="user", max_length=32)  # user | token | system | worker
+    action: str = Field(max_length=128, index=True)
+    resource_type: str = Field(max_length=64, index=True)
+    resource_id: str | None = Field(default=None, max_length=128, index=True)
+    outcome: str = Field(default="allow", max_length=32, index=True)  # allow | deny | error
+    ip_address: str | None = Field(default=None, max_length=64)
+    user_agent: str | None = Field(default=None, max_length=512)
+    request_id: str | None = Field(default=None, max_length=64)
+    metadata_json: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, default=dict),
+    )
+    prev_hash: str = Field(default="", max_length=128)
+    entry_hash: str = Field(default="", max_length=128, index=True)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False, index=True),
+    )
+
+
+class Quota(SQLModel, table=True):
+    """Configured resource quotas for org, user, or project."""
+
+    __tablename__ = "quotas"
+    __table_args__ = (UniqueConstraint("scope_type", "scope_id", name="uq_quotas_scope"),)
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    scope_type: str = Field(max_length=32, index=True)  # org | user | project
+    scope_id: uuid.UUID = Field(index=True)
+    monthly_cost_usd: float | None = Field(default=None)
+    monthly_tokens: int | None = Field(default=None)
+    max_concurrent_tasks: int | None = Field(default=None)
+    monthly_sandbox_cpu_s: int | None = Field(default=None)
+    max_storage_bytes: int | None = Field(default=None)
+    monthly_browser_min: int | None = Field(default=None)
+    updated_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class QuotaUsage(SQLModel, table=True):
+    """Monthly accumulated resource usage per scope."""
+
+    __tablename__ = "quota_usages"
+    __table_args__ = (
+        UniqueConstraint("scope_type", "scope_id", "period_ym", name="uq_quota_usage_period"),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    scope_type: str = Field(max_length=32, index=True)
+    scope_id: uuid.UUID = Field(index=True)
+    period_ym: str = Field(max_length=7, index=True)  # YYYY-MM
+    cost_usd: float = Field(default=0.0)
+    tokens: int = Field(default=0)
+    sandbox_cpu_s: int = Field(default=0)
+    storage_bytes: int = Field(default=0)
+    browser_min: int = Field(default=0)
+    updated_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class KeyRecord(SQLModel, table=True):
+    """Key-encryption-key metadata for envelope encryption and rotation."""
+
+    __tablename__ = "key_records"
+
+    key_id: str = Field(max_length=128, primary_key=True)
+    provider: str = Field(max_length=64)
+    status: str = Field(default="active", max_length=32)  # active | retired
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    retired_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+    )
+
+
+class ProjectSecret(SQLModel, table=True):
+    """User-supplied encrypted environment variable for project sandbox commands."""
+
+    __tablename__ = "project_secrets"
+    __table_args__ = (UniqueConstraint("project_id", "name", name="uq_project_secrets_name"),)
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    project_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    )
+    name: str = Field(max_length=128)
+    encrypted_value: str = Field(sa_column=Column(Text, nullable=False))
+    key_id: str = Field(max_length=128)
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    updated_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class WorkerLease(SQLModel, table=True):
+    """Distributed worker lease with fencing token for task execution."""
+
+    __tablename__ = "worker_leases"
+
+    task_id: uuid.UUID = Field(
+        sa_column=Column(ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
+    )
+    worker_id: str = Field(max_length=128, index=True)
+    fencing_token: int = Field(default=1)
+    acquired_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    heartbeat_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    expires_at: datetime = Field(
+        sa_column=Column(DateTime(timezone=True), nullable=False, index=True),
+    )
+
+
+class IdempotencyKey(SQLModel, table=True):
+    """Idempotency cache for non-idempotent POST requests."""
+
+    __tablename__ = "idempotency_keys"
+    __table_args__ = (UniqueConstraint("scope_key", "key", name="uq_idempotency_scope_key"),)
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    scope_key: str = Field(max_length=128, index=True)
+    key: str = Field(max_length=128)
+    request_hash: str = Field(max_length=128)
+    response_status: int = Field(default=200)
+    response_json: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False, default=dict),
+    )
+    created_at: datetime = Field(
+        default_factory=utcnow,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    expires_at: datetime = Field(
+        sa_column=Column(DateTime(timezone=True), nullable=False, index=True),
     )

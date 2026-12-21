@@ -10,18 +10,18 @@ from sqlmodel import select
 
 from app.agents.planner import Plan, validate_plan
 from app.agents.router import RouterAgent
+from app.authz.deps import authorize_project, authorize_task, require_permission
+from app.authz.policy import Principal
 from app.core.events import EventBus, PlanRevisedEvent
 from app.core.task_manager import TaskManager
 from app.db.models import Plan as PlanRow
 from app.db.models import (
     PlanStepState,
-    Project,
     ProjectBrief,
-    Task,
     utcnow,
 )
 from app.deps import get_db_session, get_event_bus, get_task_manager
-from app.errors import BadRequestError, ConflictError, NotFoundError
+from app.errors import BadRequestError, ConflictError
 from app.schemas.plan import (
     ClarificationAnswerRequest,
     ClarificationResponse,
@@ -55,12 +55,11 @@ def _to_plan_version(row: PlanRow) -> PlanVersionResponse:
 @router.get("/api/tasks/{task_id}/plan", response_model=TaskPlanPayload)
 async def get_task_plan(
     task_id: uuid.UUID,
+    principal: Principal = Depends(require_permission("plans.read")),
     session: AsyncSession = Depends(get_db_session),
 ) -> TaskPlanPayload:
     """Return the current plan version, step states, and version history for a task."""
-    task = await session.get(Task, task_id)
-    if task is None:
-        raise NotFoundError(f"Task '{task_id}' not found")
+    await authorize_task(session, principal, task_id, "plans.read")
 
     stmt = (
         select(PlanRow).where(PlanRow.task_id == task_id).order_by(PlanRow.version.desc())  # type: ignore[attr-defined]
@@ -97,13 +96,12 @@ async def get_task_plan(
 async def edit_task_plan(
     task_id: uuid.UUID,
     payload: PlanEditRequest,
+    principal: Principal = Depends(require_permission("plans.edit")),
     session: AsyncSession = Depends(get_db_session),
     event_bus: EventBus = Depends(get_event_bus),
 ) -> PlanVersionResponse:
     """Edit the task plan while awaiting_plan_approval, creating a new validated version."""
-    task = await session.get(Task, task_id)
-    if task is None:
-        raise NotFoundError(f"Task '{task_id}' not found")
+    task = await authorize_task(session, principal, task_id, "plans.edit")
     if task.state != "awaiting_plan_approval":
         raise ConflictError(
             "Plan can only be edited while task is in 'awaiting_plan_approval' state",
@@ -169,13 +167,12 @@ async def edit_task_plan(
 async def approve_task_plan(
     task_id: uuid.UUID,
     payload: PlanApproveRequest | None = None,
+    principal: Principal = Depends(require_permission("plans.approve")),
     session: AsyncSession = Depends(get_db_session),
     manager: TaskManager = Depends(get_task_manager),
 ) -> dict[str, object]:
     """Approve or reject a plan awaiting user review."""
-    task = await session.get(Task, task_id)
-    if task is None:
-        raise NotFoundError(f"Task '{task_id}' not found")
+    await authorize_task(session, principal, task_id, "plans.approve")
     approved = payload.approved if payload is not None else True
     await manager.approve_plan(task_id=task_id, approved=approved)
     return {"task_id": str(task_id), "approved": approved}
@@ -189,9 +186,12 @@ async def answer_clarification(
     task_id: uuid.UUID,
     clarification_id: uuid.UUID,
     payload: ClarificationAnswerRequest,
+    principal: Principal = Depends(require_permission("tasks.clarify")),
+    session: AsyncSession = Depends(get_db_session),
     manager: TaskManager = Depends(get_task_manager),
 ) -> ClarificationResponse:
     """Submit a user answer to a pending clarification."""
+    await authorize_task(session, principal, task_id, "tasks.clarify")
     row = await manager.resolve_clarification(
         task_id=task_id,
         clarification_id=clarification_id,
@@ -212,9 +212,12 @@ async def answer_clarification(
 async def add_user_note(
     task_id: uuid.UUID,
     payload: UserNoteCreateRequest,
+    principal: Principal = Depends(require_permission("tasks.note")),
+    session: AsyncSession = Depends(get_db_session),
     manager: TaskManager = Depends(get_task_manager),
 ) -> UserNoteResponse:
     """Queue a mid-task user note for delivery at the next step boundary."""
+    await authorize_task(session, principal, task_id, "tasks.note")
     row = await manager.queue_user_note(task_id=task_id, content=payload.content)
     return UserNoteResponse(
         id=row.id,
@@ -229,12 +232,11 @@ async def add_user_note(
 @router.get("/api/projects/{project_id}/brief", response_model=ProjectBriefResponse)
 async def get_project_brief(
     project_id: uuid.UUID,
+    principal: Principal = Depends(require_permission("projects.read")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ProjectBriefResponse:
     """Return the rolling ProjectBrief for a project."""
-    project = await session.get(Project, project_id)
-    if project is None:
-        raise NotFoundError(f"Project '{project_id}' not found")
+    await authorize_project(session, principal, project_id, "projects.read")
     brief = await session.get(ProjectBrief, project_id)
     if brief is None:
         return ProjectBriefResponse(project_id=project_id, brief_text="")
@@ -250,12 +252,11 @@ async def get_project_brief(
 async def update_project_settings(
     project_id: uuid.UUID,
     payload: ProjectSettingsUpdate,
+    principal: Principal = Depends(require_permission("projects.update")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ProjectResponse:
     """Update Phase 4/5 per-project settings in Project.settings_json."""
-    project = await session.get(Project, project_id)
-    if project is None:
-        raise NotFoundError(f"Project '{project_id}' not found")
+    project = await authorize_project(session, principal, project_id, "projects.update")
     updated_settings = dict(project.settings_json)
     for k, v in payload.model_dump(exclude_none=True).items():
         updated_settings[k] = v

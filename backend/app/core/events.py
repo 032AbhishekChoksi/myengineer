@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import select
 
 from app.db.models import Event
+from app.security.redactor import Redactor
 
 logger = structlog.get_logger("app.core.events")
 
@@ -647,9 +648,14 @@ class EventBus:
         session_factory: async_sessionmaker[AsyncSession],
         *,
         coalesce_ms: int = 50,
+        redactor: Redactor | None = None,
+        redis_client: Any | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._coalesce_s = max(0.0, coalesce_ms / 1000.0)
+        self._redactor = redactor or Redactor()
+        self._redis = redis_client
+        self._listener_task: asyncio.Task[None] | None = None
         self._task_locks: dict[uuid.UUID, asyncio.Lock] = {}
         self._seq_cache: dict[uuid.UUID, int] = {}
         self._subscribers: dict[uuid.UUID, set[asyncio.Queue[EventEnvelope]]] = {}
@@ -723,7 +729,8 @@ class EventBus:
                 q.put_nowait(frame)
 
     async def _persist_and_fanout(self, task_id: uuid.UUID, event: AgentEvent) -> EventEnvelope:
-        payload = event.model_dump(exclude={"type"})
+        raw_payload = event.model_dump(exclude={"type"})
+        payload: dict[str, Any] = self._redactor.redact_obj(raw_payload)
         async with self._lock_for(task_id):
             if task_id not in self._seq_cache:
                 async with self._session_factory() as session:
@@ -761,7 +768,58 @@ class EventBus:
                     logger.warning("event_subscriber_queue_full", task_id=str(task_id))
                     continue
                 q.put_nowait(envelope)
+            if self._redis is not None:
+                with contextlib.suppress(Exception):
+                    await self._redis.publish(
+                        f"myeng:events:{task_id}",
+                        envelope.model_dump_json(),
+                    )
             return envelope
+
+    def fanout_remote_envelope(self, task_id: uuid.UUID, envelope: EventEnvelope) -> None:
+        """Deliver a cross-replica envelope from Redis pub/sub to local WebSocket queues."""
+        for q in list(self._subscribers.get(task_id, ())):
+            if not q.full():
+                q.put_nowait(envelope)
+
+    async def start_redis_listener(self) -> None:
+        """Subscribe to Redis pattern `myeng:events:*` for cross-replica WebSocket fan-out."""
+        redis_client = self._redis
+        if redis_client is None or self._listener_task is not None:
+            return
+
+        async def _listen() -> None:
+            pubsub = redis_client.pubsub()
+            await pubsub.psubscribe("myeng:events:*")
+            try:
+                async for msg in pubsub.listen():
+                    if msg.get("type") != "pmessage":
+                        continue
+                    channel = msg.get("channel")
+                    ch_str = channel.decode("utf-8") if isinstance(channel, bytes) else str(channel)
+                    tid_str = ch_str.rsplit(":", 1)[-1]
+                    try:
+                        tid = uuid.UUID(tid_str)
+                    except ValueError:
+                        continue
+                    data = msg.get("data")
+                    raw_json = data.decode("utf-8") if isinstance(data, bytes) else str(data)
+                    with contextlib.suppress(Exception):
+                        env = EventEnvelope.model_validate_json(raw_json)
+                        self.fanout_remote_envelope(tid, env)
+            finally:
+                with contextlib.suppress(Exception):
+                    await pubsub.punsubscribe("myeng:events:*")
+                    await pubsub.close()
+
+        self._listener_task = asyncio.create_task(_listen())
+
+    async def stop_redis_listener(self) -> None:
+        if self._listener_task is not None and not self._listener_task.done():
+            self._listener_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._listener_task
+            self._listener_task = None
 
     async def _flush_buffers(self, task_id: uuid.UUID) -> None:
         thought = self._thought_buf.pop(task_id, None)
@@ -844,7 +902,7 @@ class EventBus:
 
     async def emit_ephemeral(self, task_id: uuid.UUID, event: AgentEvent) -> None:
         """Fan out a non-persisted live event (e.g. browser_frame), keeping only latest."""
-        payload = event.model_dump(exclude={"type"})
+        payload: dict[str, Any] = self._redactor.redact_obj(event.model_dump(exclude={"type"}))
         envelope = EventEnvelope(
             v=1,
             seq=0,

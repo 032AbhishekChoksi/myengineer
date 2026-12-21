@@ -9,15 +9,16 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+from app.authz.deps import authorize_project, require_permission
+from app.authz.policy import Principal
 from app.core.task_manager import TaskManager
-from app.db.models import Project, Task
+from app.db.models import Task
 from app.deps import (
     get_db_session,
     get_message_service,
     get_model_registry,
     get_task_manager,
 )
-from app.errors import NotFoundError
 from app.llm.registry import ModelRegistry
 from app.schemas.message import MessageCreate, MessagePageResponse, MessageResponse
 from app.services.message_service import MessageService
@@ -30,9 +31,12 @@ async def list_messages(
     project_id: uuid.UUID,
     cursor: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
+    principal: Principal = Depends(require_permission("messages.read")),
+    session: AsyncSession = Depends(get_db_session),
     service: MessageService = Depends(get_message_service),
 ) -> MessagePageResponse:
     """List messages for a project with cursor pagination."""
+    await authorize_project(session, principal, project_id, "messages.read")
     return await service.list_messages(project_id, cursor=cursor, limit=limit)
 
 
@@ -41,19 +45,17 @@ async def create_message(
     project_id: uuid.UUID,
     payload: MessageCreate,
     route: bool = Query(default=False),
+    principal: Principal = Depends(require_permission("messages.create")),
     service: MessageService = Depends(get_message_service),
     session: AsyncSession = Depends(get_db_session),
     registry: ModelRegistry = Depends(get_model_registry),
     manager: TaskManager = Depends(get_task_manager),
 ) -> MessageResponse | dict[str, Any]:
     """Persist a message in a project; when route=true, routes to a task or user note."""
+    project = await authorize_project(session, principal, project_id, "messages.create")
     saved = await service.create_message(project_id, payload)
     if not route:
         return saved
-
-    project = await session.get(Project, project_id)
-    if project is None:
-        raise NotFoundError(f"Project '{project_id}' not found")
 
     # If a task is already running on this project, queue as a mid-task user note
     if manager.is_project_running(project_id):

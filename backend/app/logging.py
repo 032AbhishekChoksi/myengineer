@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import re
 import sys
 import uuid
 from collections.abc import MutableMapping
@@ -14,38 +13,18 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.requests import Request
 from starlette.responses import Response
 
-_SENSITIVE_KEY_PARTS = ("api_key", "secret", "password", "token", "authorization", "encrypted_key")
-_SECRET_VALUE_RE = re.compile(r"(sk-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{16,}|ghp_[A-Za-z0-9]{16,})")
+from app.security.redactor import Redactor
 
-
-def _redact_value(value: Any) -> Any:
-    """Redact secret-looking strings recursively."""
-    if isinstance(value, str):
-        return _SECRET_VALUE_RE.sub("[REDACTED]", value)
-    if isinstance(value, dict):
-        return {
-            k: ("[REDACTED]" if _is_sensitive_key(str(k)) else _redact_value(v))
-            for k, v in value.items()
-        }
-    if isinstance(value, list):
-        return [_redact_value(item) for item in value]
-    return value
-
-
-def _is_sensitive_key(key: str) -> bool:
-    lowered = key.lower()
-    return any(part in lowered for part in _SENSITIVE_KEY_PARTS)
+_DEFAULT_REDACTOR = Redactor()
 
 
 def redact_secrets_processor(
     _logger: Any, _method_name: str, event_dict: MutableMapping[str, Any]
 ) -> MutableMapping[str, Any]:
-    """Structlog processor that redacts secrets from log fields."""
-    for key in list(event_dict.keys()):
-        if _is_sensitive_key(key):
-            event_dict[key] = "[REDACTED]"
-        else:
-            event_dict[key] = _redact_value(event_dict[key])
+    """Structlog processor that redacts secrets from log fields using the unified Redactor."""
+    redacted = _DEFAULT_REDACTOR.redact_obj(dict(event_dict))
+    event_dict.clear()
+    event_dict.update(redacted)
     return event_dict
 
 

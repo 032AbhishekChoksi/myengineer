@@ -27,7 +27,10 @@ class DockerSandbox:
         *,
         project_id: uuid.UUID | str,
         workspace_root: Path,
+        org_id: uuid.UUID | str | None = None,
         image: str = "myengineer-sandbox:latest",
+        runtime: str = "runc",
+        seccomp_profile: Path | None = None,
         memory_limit: str = "512m",
         cpu_quota: int = 100000,
         pids_limit: int = 128,
@@ -37,9 +40,12 @@ class DockerSandbox:
         docker_client: docker.DockerClient | None = None,
     ) -> None:
         self.project_id = str(project_id)
+        self.org_id = str(org_id) if org_id else "default"
         self.workspace_root = workspace_root.resolve()
-        self.container_name = f"myengineer-{self.project_id}"
+        self.container_name = f"myengineer-{self.org_id}-{self.project_id}"
         self._image = image
+        self._runtime = runtime
+        self._seccomp_profile = seccomp_profile
         self._memory_limit = memory_limit
         self._cpu_quota = cpu_quota
         self._pids_limit = pids_limit
@@ -68,6 +74,10 @@ class DockerSandbox:
         # Network policy: disabled by default; allowlist requires an egress proxy sidecar
         network_disabled = True
         env: dict[str, str] = {"HOME": "/home/agent", "TERM": "xterm-256color"}
+        security_opts = ["no-new-privileges:true"]
+        if self._seccomp_profile and self._seccomp_profile.is_file():
+            security_opts.append(f"seccomp={self._seccomp_profile.read_text(encoding='utf-8')}")
+
         run_kwargs: dict[str, Any] = {
             "image": self._image,
             "name": self.container_name,
@@ -77,19 +87,29 @@ class DockerSandbox:
             "working_dir": "/workspace",
             "volumes": {str(self.workspace_root): {"bind": "/workspace", "mode": "rw"}},
             "cap_drop": ["ALL"],
-            "security_opt": ["no-new-privileges:true"],
+            "security_opt": security_opts,
             "read_only": True,
             "tmpfs": {
-                "/tmp": "rw,nosuid,size=256m",  # noqa: S108
+                "/tmp": "rw,nosuid,noexec,size=256m",  # noqa: S108
                 "/home/agent": "rw,nosuid,size=256m",
             },
             "pids_limit": self._pids_limit,
             "mem_limit": self._memory_limit,
             "cpu_quota": self._cpu_quota,
+            "ulimits": [
+                docker.types.Ulimit(name="nofile", soft=1024, hard=2048),
+                docker.types.Ulimit(name="nproc", soft=self._pids_limit, hard=self._pids_limit),
+                docker.types.Ulimit(name="core", soft=0, hard=0),
+            ],
             "privileged": False,
             "environment": env,
-            "labels": {"myengineer.project_id": self.project_id},
+            "labels": {
+                "myengineer.project_id": self.project_id,
+                "myengineer.org_id": self.org_id,
+            },
         }
+        if self._runtime and self._runtime != "runc":
+            run_kwargs["runtime"] = self._runtime
 
         if self._network_allowlist and self._egress_proxy_url:
             network_disabled = False

@@ -12,6 +12,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col, select
 
+from app.authz.deps import authorize_project, require_permission
+from app.authz.policy import Principal
 from app.core.events import EventBus
 from app.db.models import (
     Event,
@@ -28,7 +30,11 @@ from app.sandbox.fake_sandbox import FakeSandbox
 from app.verify.profile import ProfileDetector, ProjectProfile, VerifyOverrides
 from app.verify.runner import VerificationKind, VerificationRunner
 
-router = APIRouter(prefix="/api", tags=["verification"])
+router = APIRouter(
+    prefix="/api",
+    tags=["verification"],
+    dependencies=[Depends(require_permission("verify.read"))],
+)
 
 
 class ManualVerifyRequest(BaseModel):
@@ -59,11 +65,10 @@ async def put_project_profile_overrides(
     project_id: uuid.UUID,
     body: VerifyOverrides,
     request: Request,
+    principal: Principal = Depends(require_permission("verify.run")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ProjectProfile:
-    proj = await session.get(Project, project_id)
-    if proj is None:
-        raise NotFoundError("Project not found", code="project_not_found")
+    proj = await authorize_project(session, principal, project_id, "verify.run")
     ws = Path(proj.workspace_path)
     cfg_dir = ws / ".myengineer"
     cfg_dir.mkdir(parents=True, exist_ok=True)
@@ -80,9 +85,10 @@ async def run_manual_verification(
     project_id: uuid.UUID,
     body: ManualVerifyRequest,
     request: Request,
+    principal: Principal = Depends(require_permission("verify.run")),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
-    proj = await session.get(Project, project_id)
+    proj = await authorize_project(session, principal, project_id, "verify.run")
     if proj is None:
         raise NotFoundError("Project not found", code="project_not_found")
     ws = Path(proj.workspace_path)

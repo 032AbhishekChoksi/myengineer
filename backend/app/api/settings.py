@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, status
 
+from app.authz.deps import require_permission
+from app.authz.policy import Principal
 from app.deps import get_credential_service, get_llm_gateway
 from app.llm.gateway import LLMGateway
 from app.schemas.llm import (
@@ -19,6 +21,7 @@ router = APIRouter(prefix="/api/settings", tags=["settings"])
 
 @router.get("/providers", response_model=list[ProviderStatusResponse])
 async def list_providers(
+    _principal: Principal = Depends(require_permission("settings.read")),
     service: CredentialService = Depends(get_credential_service),
 ) -> list[ProviderStatusResponse]:
     """List all providers and their configuration status without exposing keys."""
@@ -29,6 +32,7 @@ async def list_providers(
 @router.get("/providers/{provider}", response_model=ProviderStatusResponse)
 async def get_provider(
     provider: str,
+    _principal: Principal = Depends(require_permission("settings.read")),
     service: CredentialService = Depends(get_credential_service),
 ) -> ProviderStatusResponse:
     """Get configuration status for a single provider."""
@@ -40,6 +44,7 @@ async def get_provider(
 async def update_provider(
     provider: str,
     payload: ProviderConfigUpdate,
+    _principal: Principal = Depends(require_permission("settings.write")),
     service: CredentialService = Depends(get_credential_service),
 ) -> ProviderStatusResponse:
     """Encrypt and store a provider's API key and optional base URL."""
@@ -54,6 +59,7 @@ async def update_provider(
 @router.delete("/providers/{provider}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_provider(
     provider: str,
+    _principal: Principal = Depends(require_permission("settings.write")),
     service: CredentialService = Depends(get_credential_service),
 ) -> None:
     """Delete stored credentials for a provider."""
@@ -63,6 +69,7 @@ async def delete_provider(
 @router.post("/providers/{provider}/test", response_model=ProviderTestResponse)
 async def test_provider(
     provider: str,
+    _principal: Principal = Depends(require_permission("settings.write")),
     gateway: LLMGateway = Depends(get_llm_gateway),
 ) -> ProviderTestResponse:
     """Run a health check against a provider using its configured credentials."""
@@ -80,6 +87,7 @@ async def test_provider(
 
 @router.get("/model-roles", response_model=ModelRolesPayload)
 async def get_model_roles(
+    _principal: Principal = Depends(require_permission("settings.read")),
     service: CredentialService = Depends(get_credential_service),
 ) -> ModelRolesPayload:
     """Return effective model-role mappings."""
@@ -90,6 +98,7 @@ async def get_model_roles(
 @router.put("/model-roles", response_model=ModelRolesPayload)
 async def update_model_roles(
     payload: ModelRolesPayload,
+    _principal: Principal = Depends(require_permission("settings.write")),
     service: CredentialService = Depends(get_credential_service),
 ) -> ModelRolesPayload:
     """Persist model-role overrides."""

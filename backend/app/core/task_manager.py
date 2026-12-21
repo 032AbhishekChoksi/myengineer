@@ -167,6 +167,7 @@ class TaskManager:
 
             task = Task(
                 project_id=project.id,
+                org_id=project.org_id,
                 goal=goal,
                 status=TaskStatus.QUEUED.value,
                 state="queued",
@@ -201,6 +202,34 @@ class TaskManager:
             )
             self._tasks[task.id] = bg
             return task
+
+    async def execute_queued_task(self, item: Any) -> None:
+        """Execute a task dequeued by an external worker process."""
+        async with self._session_factory() as session:
+            project = await session.get(Project, item.project_id)
+        if project is None:
+            return
+        cancel_ev = asyncio.Event()
+        self._cancel_events[item.task_id] = cancel_ev
+        self._active_by_project[item.project_id] = item.task_id
+        resolved_budgets = (
+            TaskBudgets.model_validate(item.budgets)
+            if item.budgets
+            else TaskBudgets(
+                max_steps=self._settings.agent_max_steps,
+                max_consecutive_errors=self._settings.agent_max_consecutive_errors,
+            )
+        )
+        await self._run_task(
+            task_id=item.task_id,
+            project=project,
+            goal=item.goal,
+            model=item.model,
+            budgets=resolved_budgets,
+            cancel_event=cancel_ev,
+            orchestrated=item.orchestrated,
+            forced_intent=item.forced_intent,
+        )
 
     async def _run_task(
         self,

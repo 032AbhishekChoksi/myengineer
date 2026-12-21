@@ -1,0 +1,34 @@
+{
+  "defaultAction": "SCMP_ACT_ERRNO",
+  "architectures": ["SCMP_ARCH_X86_64", "SCMP_ARCH_AARCH64"],
+  "syscalls": [
+    {
+      "names": [
+        "read", "write", "open", "openat", "close", "stat", "fstat", "lstat",
+        "newfstatat", "poll", "lseek", "mmap", "mprotect", "munmap", "brk",
+        "rt_sigaction", "rt_sigprocmask", "rt_sigreturn", "ioctl", "pread64",
+        "pwrite64", "readv", "writev", "access", "faccessat", "pipe", "pipe2",
+        "select", "pselect6", "sched_yield", "mremap", "msync", "mincore",
+        "madvise", "dup", "dup2", "dup3", "pause", "nanosleep", "clock_nanosleep",
+        "getpid", "getppid", "getuid", "geteuid", "getgid", "getegid", "gettid",
+        "socket", "connect", "accept", "accept4", "sendto", "recvfrom", "sendmsg",
+        "recvmsg", "shutdown", "bind", "listen", "getsockname", "getpeername",
+        "socketpair", "setsockopt", "getsockopt", "clone", "clone3", "fork",
+        "vfork", "execve", "execveat", "exit", "exit_group", "wait4", "waitid",
+        "kill", "tgkill", "tkill", "uname", "fcntl", "flock", "fsync", "fdatasync",
+        "truncate", "ftruncate", "getdents", "getdents64", "getcwd", "chdir",
+        "fchdir", "rename", "renameat", "renameat2", "mkdir", "mkdirat", "rmdir",
+        "link", "linkat", "unlink", "unlinkat", "symlink", "symlinkat",
+        "readlink", "readlinkat", "chmod", "fchmod", "fchmodat", "umask",
+        "gettimeofday", "clock_gettime", "clock_getres", "getrlimit", "setrlimit",
+        "prlimit64", "getrusage", "sysinfo", "times", "getgroups", "setpgid",
+        "getpgid", "getpgrp", "setsid", "getsid", "prctl", "arch_prctl", "futex",
+        "set_tid_address", "set_robust_list", "get_robust_list", "epoll_create",
+        "epoll_create1", "epoll_ctl", "epoll_wait", "epoll_pwait", "eventfd",
+        "eventfd2", "signalfd", "signalfd4", "timerfd_create", "timerfd_settime",
+        "timerfd_gettime", "statfs", "fstatfs", "statx", "getrandom", "rseq"
+      ],
+      "action": "SCMP_ACT_ALLOW"
+    }
+  ]
+}

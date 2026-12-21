@@ -14,6 +14,13 @@ from app.config import Settings
 from app.db.models import AppSetting, ProviderCredential, utcnow
 from app.errors import BadRequestError
 from app.llm.registry import ModelRegistry
+from app.security.keys import (
+    KeyDecryptionError,
+    KeyProvider,
+    LocalKeyProvider,
+    decrypt_envelope,
+    encrypt_envelope,
+)
 
 
 @dataclass(frozen=True)
@@ -43,11 +50,13 @@ class CredentialService:
         session: AsyncSession,
         settings: Settings,
         registry: ModelRegistry,
+        key_provider: KeyProvider | None = None,
     ) -> None:
         self._session = session
         self._settings = settings
         self._registry = registry
         self._fernet = self._init_fernet()
+        self._key_provider = key_provider or LocalKeyProvider.from_settings(settings)
 
     def _init_fernet(self) -> Fernet:
         if self._settings.fernet_secret_key is not None:
@@ -111,11 +120,13 @@ class CredentialService:
         if row is None:
             if not api_key:
                 encrypted = ""
+                key_id = None
             else:
-                encrypted = self._fernet.encrypt(api_key.encode("utf-8")).decode("ascii")
+                key_id, encrypted = encrypt_envelope(api_key, self._key_provider)
             row = ProviderCredential(
                 provider=provider,
                 encrypted_key=encrypted,
+                key_id=key_id,
                 base_url=base_url,
                 created_at=now,
                 updated_at=now,
@@ -123,9 +134,13 @@ class CredentialService:
             self._session.add(row)
         else:
             if api_key is not None:
-                row.encrypted_key = (
-                    self._fernet.encrypt(api_key.encode("utf-8")).decode("ascii") if api_key else ""
-                )
+                if api_key:
+                    key_id, encrypted = encrypt_envelope(api_key, self._key_provider)
+                    row.encrypted_key = encrypted
+                    row.key_id = key_id
+                else:
+                    row.encrypted_key = ""
+                    row.key_id = None
             row.base_url = base_url
             row.updated_at = now
             self._session.add(row)
@@ -155,8 +170,12 @@ class CredentialService:
 
         if row is not None and row.encrypted_key:
             try:
-                decrypted = self._fernet.decrypt(row.encrypted_key.encode("ascii")).decode("utf-8")
-            except InvalidToken as exc:
+                decrypted = decrypt_envelope(
+                    row.encrypted_key,
+                    self._key_provider,
+                    legacy_fernets=(self._fernet,),
+                )
+            except (InvalidToken, KeyDecryptionError) as exc:
                 raise BadRequestError(
                     f"Stored credential for '{provider}' could not be decrypted",
                     code="credential_decrypt_error",

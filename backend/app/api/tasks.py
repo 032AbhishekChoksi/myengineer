@@ -10,6 +10,8 @@ from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+from app.authz.deps import authorize_project, authorize_task, require_permission
+from app.authz.policy import Principal
 from app.core.events import EventBus, EventEnvelope
 from app.core.snapshots import rollback_to_step
 from app.core.task_manager import TaskManager
@@ -97,14 +99,13 @@ def _to_task_response(
 async def create_task(
     project_id: uuid.UUID,
     payload: TaskCreate,
+    principal: Principal = Depends(require_permission("tasks.create")),
     session: AsyncSession = Depends(get_db_session),
     registry: ModelRegistry = Depends(get_model_registry),
     manager: TaskManager = Depends(get_task_manager),
 ) -> TaskResponse:
     """Start a new autonomous agent task for a project."""
-    project = await session.get(Project, project_id)
-    if project is None:
-        raise NotFoundError(f"Project '{project_id}' not found")
+    project = await authorize_project(session, principal, project_id, "tasks.create")
 
     model = payload.model
     if not model:
@@ -130,12 +131,11 @@ async def list_project_tasks(
     project_id: uuid.UUID,
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    principal: Principal = Depends(require_permission("tasks.list")),
     session: AsyncSession = Depends(get_db_session),
 ) -> TaskPage:
     """List tasks for a project, ordered newest first."""
-    project = await session.get(Project, project_id)
-    if project is None:
-        raise NotFoundError(f"Project '{project_id}' not found")
+    await authorize_project(session, principal, project_id, "tasks.list")
 
     total_res = await session.execute(
         select(func.count(Task.id)).where(Task.project_id == project_id)  # type: ignore[arg-type]
@@ -162,12 +162,11 @@ async def list_project_tasks(
 @router.get("/api/tasks/{task_id}", response_model=TaskResponse)
 async def get_task(
     task_id: uuid.UUID,
+    principal: Principal = Depends(require_permission("tasks.read")),
     session: AsyncSession = Depends(get_db_session),
 ) -> TaskResponse:
     """Get a task's status, stats, and any pending approvals."""
-    task = await session.get(Task, task_id)
-    if task is None:
-        raise NotFoundError(f"Task '{task_id}' not found")
+    task = await authorize_task(session, principal, task_id, "tasks.read")
 
     appr_res = await session.execute(
         select(Approval).where(
@@ -189,13 +188,12 @@ async def get_task(
 @router.post("/api/tasks/{task_id}/cancel", response_model=TaskResponse)
 async def cancel_task(
     task_id: uuid.UUID,
+    principal: Principal = Depends(require_permission("tasks.cancel")),
     session: AsyncSession = Depends(get_db_session),
     manager: TaskManager = Depends(get_task_manager),
 ) -> TaskResponse:
     """Cancel a running or waiting task."""
-    task = await session.get(Task, task_id)
-    if task is None:
-        raise NotFoundError(f"Task '{task_id}' not found")
+    task = await authorize_task(session, principal, task_id, "tasks.cancel")
     await manager.cancel_task(task_id)
     await session.refresh(task)
     return _to_task_response(task)
@@ -206,9 +204,12 @@ async def decide_approval(
     task_id: uuid.UUID,
     approval_id: uuid.UUID,
     payload: ApprovalDecisionRequest,
+    principal: Principal = Depends(require_permission("tasks.approve")),
+    session: AsyncSession = Depends(get_db_session),
     manager: TaskManager = Depends(get_task_manager),
 ) -> ApprovalResponse:
     """Approve or deny a pending tool call approval."""
+    await authorize_task(session, principal, task_id, "tasks.approve")
     approval = await manager.resolve_approval(
         task_id=task_id,
         approval_id=approval_id,
@@ -223,25 +224,23 @@ async def get_task_events(
     task_id: uuid.UUID,
     after_seq: int = Query(default=0, ge=0),
     limit: int = Query(default=500, ge=1, le=2000),
+    principal: Principal = Depends(require_permission("tasks.read")),
     session: AsyncSession = Depends(get_db_session),
     event_bus: EventBus = Depends(get_event_bus),
 ) -> list[EventEnvelope]:
     """Replay persisted events for a task with seq > after_seq."""
-    task = await session.get(Task, task_id)
-    if task is None:
-        raise NotFoundError(f"Task '{task_id}' not found")
+    await authorize_task(session, principal, task_id, "tasks.read")
     return await event_bus.get_events(task_id, after_seq=after_seq, limit=limit)
 
 
 @router.get("/api/tasks/{task_id}/changes", response_model=list[FileChangeResponse])
 async def get_task_changes(
     task_id: uuid.UUID,
+    principal: Principal = Depends(require_permission("tasks.read")),
     session: AsyncSession = Depends(get_db_session),
 ) -> list[FileChangeResponse]:
     """List file changes and diffs recorded during a task."""
-    task = await session.get(Task, task_id)
-    if task is None:
-        raise NotFoundError(f"Task '{task_id}' not found")
+    await authorize_task(session, principal, task_id, "tasks.read")
     stmt = (
         select(FileChange)
         .where(FileChange.task_id == task_id)
@@ -266,14 +265,13 @@ async def get_task_changes(
 async def rollback_task(
     task_id: uuid.UUID,
     payload: RollbackRequest,
+    principal: Principal = Depends(require_permission("tasks.rollback")),
     session: AsyncSession = Depends(get_db_session),
     manager: TaskManager = Depends(get_task_manager),
     event_bus: EventBus = Depends(get_event_bus),
 ) -> RollbackResponse:
     """Reset the project workspace to a step snapshot commit (only when no task is running)."""
-    task = await session.get(Task, task_id)
-    if task is None:
-        raise NotFoundError(f"Task '{task_id}' not found")
+    task = await authorize_task(session, principal, task_id, "tasks.rollback")
     if manager.is_project_running(task.project_id):
         raise ConflictError(
             "Cannot rollback workspace while an agent task is running",

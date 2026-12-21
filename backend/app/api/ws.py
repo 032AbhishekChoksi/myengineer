@@ -5,11 +5,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import uuid
-from typing import Any
 
 import structlog
-from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect, status
 
+from app.authz.deps import UnauthorizedError, get_ws_principal, local_principal
+from app.authz.policy import Principal
 from app.config import Settings
 from app.core.events import EventBus, EventEnvelope, ProjectChannelEvent
 from app.db.models import Project, Task
@@ -22,17 +23,11 @@ _HEARTBEAT_INTERVAL_S = 20.0
 _MAX_QUEUE_SIZE = 1000
 
 
-async def get_ws_principal(websocket: WebSocket) -> dict[str, Any]:
-    """Auth dependency seam for WebSocket connections (stub until auth is added)."""
-    _ = websocket
-    return {"sub": "anonymous"}
-
-
 def _validate_ws_origin(websocket: WebSocket, settings: Settings) -> bool:
     origin = websocket.headers.get("origin")
     if not origin:
-        return True
-    if "*" in settings.cors_origins:
+        return settings.app_mode == "local"
+    if "*" in settings.cors_origins and settings.app_mode == "local":
         return True
     return origin in settings.cors_origins
 
@@ -42,13 +37,22 @@ async def ws_task_events(
     websocket: WebSocket,
     task_id: uuid.UUID,
     after_seq: int = Query(default=0, ge=0),
-    principal: dict[str, Any] = Depends(get_ws_principal),
+    ticket: str | None = Query(default=None),
 ) -> None:
     """Stream task events: replay persisted events (seq > after_seq), then live fan-out."""
-    _ = principal
     settings: Settings = websocket.app.state.settings
     if not _validate_ws_origin(websocket, settings):
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Origin not allowed")
+        return
+
+    try:
+        principal: Principal = (
+            local_principal()
+            if (settings.app_mode == "local" and not ticket)
+            else await get_ws_principal(websocket, ticket=ticket)
+        )
+    except UnauthorizedError:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Unauthorized")
         return
 
     session_factory = websocket.app.state.session_factory
@@ -56,6 +60,14 @@ async def ws_task_events(
         task = await session.get(Task, task_id)
         if task is None:
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Task not found")
+            return
+        if (
+            principal.auth_method != "local"
+            and not principal.is_superadmin
+            and task.org_id is not None
+            and principal.org_id != task.org_id
+        ):
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Forbidden")
             return
 
     event_bus: EventBus = websocket.app.state.event_bus
@@ -136,13 +148,22 @@ async def ws_task_events(
 async def ws_project_events(
     websocket: WebSocket,
     project_id: uuid.UUID,
-    principal: dict[str, Any] = Depends(get_ws_principal),
+    ticket: str | None = Query(default=None),
 ) -> None:
     """Stream lightweight project-level updates (task_status_changed, files_changed)."""
-    _ = principal
     settings: Settings = websocket.app.state.settings
     if not _validate_ws_origin(websocket, settings):
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Origin not allowed")
+        return
+
+    try:
+        principal: Principal = (
+            local_principal()
+            if (settings.app_mode == "local" and not ticket)
+            else await get_ws_principal(websocket, ticket=ticket)
+        )
+    except UnauthorizedError:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Unauthorized")
         return
 
     session_factory = websocket.app.state.session_factory
@@ -150,6 +171,14 @@ async def ws_project_events(
         project = await session.get(Project, project_id)
         if project is None:
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Project not found")
+            return
+        if (
+            principal.auth_method != "local"
+            and not principal.is_superadmin
+            and project.org_id is not None
+            and principal.org_id != project.org_id
+        ):
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Forbidden")
             return
 
     event_bus: EventBus = websocket.app.state.event_bus

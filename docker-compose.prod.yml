@@ -1,0 +1,130 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-myengineer}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      POSTGRES_DB: ${POSTGRES_DB:-myengineer}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-myengineer}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  egress-proxy:
+    build:
+      context: ./egress-proxy
+    environment:
+      EGRESS_PROXY_PORT: "3128"
+      EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-pypi.org,files.pythonhosted.org,registry.npmjs.org}
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - myengineer-egress
+      - myengineer-public
+
+  browser-worker:
+    build:
+      context: ./browser-worker
+    environment:
+      BROWSER_WORKER_TOKEN: ${BROWSER_WORKER_TOKEN:?BROWSER_WORKER_TOKEN required}
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,size=256m
+      - /home/browser:rw,nosuid,size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 1g
+    cpus: "1.0"
+    networks:
+      - myengineer-public
+
+  api:
+    build:
+      context: ./backend
+    command: ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      APP_MODE: server
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-myengineer}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-myengineer}
+      REDIS_URL: redis://redis:6379/0
+      SESSION_COOKIE_SECURE: "true"
+      KEY_PROVIDER: env
+      MASTER_KEY: ${MASTER_KEY:?MASTER_KEY required}
+      CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS required}
+      SANDBOX_EGRESS_PROXY_URL: http://egress-proxy:3128
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - myengineer-internal
+      - myengineer-public
+
+  worker:
+    build:
+      context: ./backend
+    command: ["python", "-m", "app.worker"]
+    environment:
+      APP_MODE: server
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-myengineer}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-myengineer}
+      REDIS_URL: redis://redis:6379/0
+      SESSION_COOKIE_SECURE: "true"
+      KEY_PROVIDER: env
+      MASTER_KEY: ${MASTER_KEY:?MASTER_KEY required}
+      SANDBOX_EGRESS_PROXY_URL: http://egress-proxy:3128
+    volumes:
+      - workspaces_data:/app/data/workspaces
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - myengineer-internal
+      - myengineer-public
+
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - "443:443"
+      - "80:80"
+    depends_on:
+      - api
+    networks:
+      - myengineer-public
+
+networks:
+  myengineer-internal:
+    internal: true
+  myengineer-egress:
+    internal: true
+  myengineer-public: {}
+
+volumes:
+  pg_data:
+  redis_data:
+  workspaces_data:

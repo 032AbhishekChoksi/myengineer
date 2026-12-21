@@ -10,8 +10,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+from app.authz.deps import authorize_task, require_permission
+from app.authz.policy import Principal
 from app.core.events import BrowserSessionClosedEvent, EventBus
-from app.db.models import AppSetting, Citation, ResearchNote, Source, SourceChunk, Task, utcnow
+from app.db.models import AppSetting, Citation, ResearchNote, Source, SourceChunk, utcnow
 from app.deps import get_db_session, get_event_bus
 from app.errors import NotFoundError
 from app.research.search.providers import (
@@ -44,12 +46,11 @@ class SearchSettingsPayload(BaseModel):
 @router.get("/api/tasks/{task_id}/sources")
 async def list_task_sources(
     task_id: uuid.UUID,
+    principal: Principal = Depends(require_permission("research.read")),
     session: AsyncSession = Depends(get_db_session),
 ) -> list[dict[str, Any]]:
     """List fetched web/PDF sources for a task."""
-    task = await session.get(Task, task_id)
-    if task is None:
-        raise NotFoundError(f"Task '{task_id}' not found")
+    await authorize_task(session, principal, task_id, "research.read")
     rows = list(
         (
             await session.execute(
@@ -82,9 +83,11 @@ async def list_task_sources(
 async def get_source_detail(
     task_id: uuid.UUID,
     source_id: uuid.UUID,
+    principal: Principal = Depends(require_permission("research.read")),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
     """Return source metadata and paginated Markdown chunks (no raw HTML)."""
+    await authorize_task(session, principal, task_id, "research.read")
     src = await session.get(Source, source_id)
     if src is None or src.task_id != task_id:
         raise NotFoundError(f"Source '{source_id}' not found")
@@ -114,12 +117,11 @@ async def get_source_detail(
 @router.get("/api/tasks/{task_id}/research")
 async def get_task_research(
     task_id: uuid.UUID,
+    principal: Principal = Depends(require_permission("research.read")),
     session: AsyncSession = Depends(get_db_session),
 ) -> list[dict[str, Any]]:
     """Return synthesized ResearchNotes with validated citations for a task."""
-    task = await session.get(Task, task_id)
-    if task is None:
-        raise NotFoundError(f"Task '{task_id}' not found")
+    await authorize_task(session, principal, task_id, "research.read")
     notes = list(
         (
             await session.execute(
@@ -161,6 +163,7 @@ async def get_task_research(
 
 @router.get("/api/settings/search")
 async def get_search_settings(
+    _principal: Principal = Depends(require_permission("settings.read")),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
     """Return effective search/research configuration (masking API keys)."""
@@ -180,6 +183,7 @@ async def get_search_settings(
 @router.put("/api/settings/search")
 async def update_search_settings(
     payload: SearchSettingsPayload,
+    _principal: Principal = Depends(require_permission("settings.write")),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
     """Update search provider, domain lists, budgets, and browser settings."""
@@ -200,11 +204,12 @@ async def update_search_settings(
         row.updated_at = utcnow()
     session.add(row)
     await session.commit()
-    return await get_search_settings(session=session)
+    return await get_search_settings(_principal=_principal, session=session)
 
 
 @router.post("/api/settings/search/test")
 async def test_search_provider(
+    _principal: Principal = Depends(require_permission("settings.write")),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
     """Run a health check against the configured search provider."""
@@ -229,13 +234,12 @@ async def test_search_provider(
 @router.post("/api/tasks/{task_id}/browser/close")
 async def close_task_browser(
     task_id: uuid.UUID,
+    principal: Principal = Depends(require_permission("research.write")),
     session: AsyncSession = Depends(get_db_session),
     event_bus: EventBus = Depends(get_event_bus),
 ) -> dict[str, str]:
     """User kill switch to close any active browser session for a task."""
-    task = await session.get(Task, task_id)
-    if task is None:
-        raise NotFoundError(f"Task '{task_id}' not found")
+    await authorize_task(session, principal, task_id, "research.write")
     await event_bus.emit(
         task_id,
         BrowserSessionClosedEvent(session_id="user_killed", reason="user_kill_switch"),

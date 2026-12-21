@@ -1,4 +1,4 @@
-.PHONY: install migrate dev dev-backend dev-frontend test lint typecheck format clean sandbox-image browser-image eval-router
+.PHONY: install migrate dev dev-backend dev-frontend test lint typecheck format clean sandbox-image browser-image eval-router create-admin rotate-keys verify-audit security-scan
 
 sandbox-image:
 	docker build -t myengineer-sandbox:latest ./sandbox-image
@@ -51,3 +51,15 @@ eval-debug:
 
 eval-retrieval:
 	cd backend && uv run pytest -q tests/evals/test_retrieval_eval.py
+
+create-admin:
+	cd backend && uv run python -m app.cli create-admin
+
+rotate-keys:
+	cd backend && uv run python -m app.cli rotate-keys
+
+verify-audit:
+	cd backend && uv run python -m app.cli verify-audit
+
+security-scan:
+	cd backend && uv run bandit -r app -ll -q && uv run pip-audit

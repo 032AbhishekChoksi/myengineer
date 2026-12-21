@@ -10,9 +10,10 @@ import anyio
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.deps import authorize_project, require_permission
+from app.authz.policy import Principal
 from app.core.events import EventBus
 from app.core.task_manager import TaskManager
-from app.db.models import Project
 from app.deps import get_db_session, get_event_bus, get_task_manager
 from app.errors import BadRequestError, ConflictError, NotFoundError
 from app.sandbox.path_safety import normalize_workspace_relpath, resolve_workspace_path
@@ -59,12 +60,11 @@ def _build_tree(
 @router.get("", response_model=list[FileTreeNode])
 async def get_project_file_tree(
     project_id: uuid.UUID,
+    principal: Principal = Depends(require_permission("files.read")),
     session: AsyncSession = Depends(get_db_session),
 ) -> list[FileTreeNode]:
     """Return the workspace file tree for a project."""
-    project = await session.get(Project, project_id)
-    if project is None:
-        raise NotFoundError(f"Project '{project_id}' not found")
+    project = await authorize_project(session, principal, project_id, "files.read")
 
     def _read_tree() -> list[FileTreeNode]:
         root = Path(project.workspace_path).resolve()
@@ -79,12 +79,11 @@ async def get_project_file_tree(
 async def get_file_content(
     project_id: uuid.UUID,
     path: str = Query(min_length=1),
+    principal: Principal = Depends(require_permission("files.read")),
     session: AsyncSession = Depends(get_db_session),
 ) -> FileContentResponse:
     """Read a workspace text file with size cap and ETag."""
-    project = await session.get(Project, project_id)
-    if project is None:
-        raise NotFoundError(f"Project '{project_id}' not found")
+    project = await authorize_project(session, principal, project_id, "files.read")
     rel = normalize_workspace_relpath(path)
 
     def _read_file() -> bytes:
@@ -119,14 +118,13 @@ async def get_file_content(
 async def put_file_content(
     project_id: uuid.UUID,
     payload: FileWriteRequest,
+    principal: Principal = Depends(require_permission("files.write")),
     session: AsyncSession = Depends(get_db_session),
     manager: TaskManager = Depends(get_task_manager),
     event_bus: EventBus = Depends(get_event_bus),
 ) -> FileContentResponse:
     """Save edits to a workspace file using optimistic ETag concurrency control."""
-    project = await session.get(Project, project_id)
-    if project is None:
-        raise NotFoundError(f"Project '{project_id}' not found")
+    project = await authorize_project(session, principal, project_id, "files.write")
 
     if manager.is_project_running(project_id):
         raise ConflictError(

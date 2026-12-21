@@ -10,10 +10,14 @@ from typing import Literal, cast
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.deps import authorize_project, require_permission
+from app.authz.policy import Principal
 from app.db.models import MessageRole
 from app.deps import (
     get_credential_service,
+    get_db_session,
     get_llm_gateway,
     get_message_service,
     get_model_registry,
@@ -46,6 +50,7 @@ router = APIRouter(tags=["llm"])
 
 @router.get("/api/llm/models", response_model=list[ModelInfo])
 async def list_llm_models(
+    _principal: Principal = Depends(require_permission("settings.read")),
     registry: ModelRegistry = Depends(get_model_registry),
     credentials: CredentialService = Depends(get_credential_service),
 ) -> list[ModelInfo]:
@@ -64,9 +69,13 @@ async def get_llm_usage(
     project_id: uuid.UUID | None = Query(default=None),
     from_dt: datetime | None = Query(default=None, alias="from"),
     to_dt: datetime | None = Query(default=None, alias="to"),
+    principal: Principal = Depends(require_permission("usage.read")),
+    session: AsyncSession = Depends(get_db_session),
     usage_service: UsageService = Depends(get_usage_service),
 ) -> UsageSummaryResponse:
     """Return aggregated token counts and costs filtered by project and date range."""
+    if project_id is not None:
+        await authorize_project(session, principal, project_id, "usage.read")
     summary = await usage_service.summarize(
         project_id=project_id,
         from_dt=from_dt,
@@ -80,11 +89,14 @@ async def stream_project_chat(
     project_id: uuid.UUID,
     payload: ChatStreamRequest,
     request: Request,
+    principal: Principal = Depends(require_permission("messages.create")),
+    session: AsyncSession = Depends(get_db_session),
     project_service: ProjectService = Depends(get_project_service),
     message_service: MessageService = Depends(get_message_service),
     gateway: LLMGateway = Depends(get_llm_gateway),
 ) -> StreamingResponse:
     """Stream an assistant reply via SSE, persisting user and assistant messages."""
+    await authorize_project(session, principal, project_id, "messages.create")
     await project_service.get_project(project_id)
 
     # Persist the user message before starting the LLM stream

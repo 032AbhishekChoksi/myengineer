@@ -11,6 +11,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col, select
 
+from app.authz.deps import authorize_project, require_permission
+from app.authz.policy import Principal
 from app.context.indexer import CodeIndexer, IndexStatus
 from app.context.memory import MemoryKind, add_memory_entry, list_project_memory
 from app.context.repomap import build_repo_map
@@ -21,7 +23,11 @@ from app.db.models import ContextSnapshot, MemoryEntry, Pin, Project, Task
 from app.deps import get_db_session
 from app.errors import BadRequestError, NotFoundError
 
-router = APIRouter(prefix="/api", tags=["context"])
+router = APIRouter(
+    prefix="/api",
+    tags=["context"],
+    dependencies=[Depends(require_permission("context.read"))],
+)
 
 
 def _index_store_for(request: Request, project_id: uuid.UUID) -> IndexStore:
@@ -75,11 +81,10 @@ async def rebuild_project_index(
     project_id: uuid.UUID,
     body: RebuildIndexRequest,
     request: Request,
+    principal: Principal = Depends(require_permission("context.write")),
     session: AsyncSession = Depends(get_db_session),
 ) -> IndexStatus:
-    proj = await session.get(Project, project_id)
-    if proj is None:
-        raise NotFoundError("Project not found", code="project_not_found")
+    proj = await authorize_project(session, principal, project_id, "context.write")
     ws = Path(proj.workspace_path)
     store = _index_store_for(request, project_id)
     try:
